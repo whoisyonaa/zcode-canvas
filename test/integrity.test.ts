@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { assertAsarIntegrityDisabled } from "../src/installer/integrity.ts";
+import { setLang } from "../src/shared/i18n.ts";
+
+// English default messages are asserted below; keep the process-wide language pinned.
+setLang("en");
 import { fixtureMachO, fixtureWire } from "./fuse-fixture.ts";
 
 function fixtureInstall(t: TestContext) {
@@ -21,7 +25,7 @@ test("the Windows and Linux integrity checks only accept a confirmed disabled fu
     assert.deepEqual(readFileSync(install.exe), fuseAtChunkBoundary);
 
     writeFileSync(install.exe, fixtureWire(0x31));
-    assert.throws(() => assertAsarIntegrityDisabled(install, platform), /已开启 ASAR 完整性校验/);
+    assert.throws(() => assertAsarIntegrityDisabled(install, platform), /ASAR integrity checking is enabled/);
   }
 });
 
@@ -40,10 +44,10 @@ test("missing, duplicate, truncated, unsupported, and unknown fuse records fail 
     ["unknown state", fixtureWire(0x90)],
   ] as const) {
     writeFileSync(install.exe, bytes);
-    assert.throws(() => assertAsarIntegrityDisabled(install, "win32"), /无法确认.*ASAR 完整性校验状态/, label);
+    assert.throws(() => assertAsarIntegrityDisabled(install, "win32"), /Could not determine ZCode's ASAR integrity state/, label);
   }
   rmSync(install.exe);
-  assert.throws(() => assertAsarIntegrityDisabled(install, "linux"), /无法确认.*ASAR 完整性校验状态/);
+  assert.throws(() => assertAsarIntegrityDisabled(install, "linux"), /Could not determine ZCode's ASAR integrity state/);
 });
 
 function fixtureUniversal(slices: Buffer[], wide: boolean): Buffer {
@@ -76,7 +80,7 @@ test("macOS uses the Electron Framework fuse, independent of plist hash metadata
   const enabled = fixtureMachO(fixtureWire(0x31));
 
   writeFileSync(framework, enabled);
-  assert.throws(() => assertAsarIntegrityDisabled(install, "darwin"), /已开启 ASAR 完整性校验/);
+  assert.throws(() => assertAsarIntegrityDisabled(install, "darwin"), /ASAR integrity checking is enabled/);
   writeFileSync(join(install.dir, "Contents", "Info.plist"),
     `<plist><dict><key>ElectronAsarIntegrity</key><dict><key>Resources/app.asar</key><dict><key>algorithm</key><string>SHA256</string><key>hash</key><string>${"a".repeat(64)}</string></dict></dict></dict></plist>`);
   writeFileSync(framework, disabled);
@@ -86,8 +90,8 @@ test("macOS uses the Electron Framework fuse, independent of plist hash metadata
     writeFileSync(framework, fixtureUniversal([disabled, disabled], wide));
     assert.doesNotThrow(() => assertAsarIntegrityDisabled(install, "darwin"));
     writeFileSync(framework, fixtureUniversal([disabled, enabled], wide));
-    assert.throws(() => assertAsarIntegrityDisabled(install, "darwin"), /已开启 ASAR 完整性校验/);
+    assert.throws(() => assertAsarIntegrityDisabled(install, "darwin"), /ASAR integrity checking is enabled/);
     writeFileSync(framework, fixtureUniversal([disabled, fixtureMachO(Buffer.alloc(0))], wide));
-    assert.throws(() => assertAsarIntegrityDisabled(install, "darwin"), /无法确认.*ASAR 完整性校验状态/);
+    assert.throws(() => assertAsarIntegrityDisabled(install, "darwin"), /Could not determine ZCode's ASAR integrity state/);
   }
 });

@@ -1,5 +1,6 @@
 // The desktop pet's settings (config.json `pet`) and the payload the runtime sends to the page.
 // Pure, no node or DOM imports: the main process, the preload and the panel all use it.
+import { isLang, type Lang } from "./i18n.ts";
 import { PET_MOODS, type PetMood } from "./pet-state.ts";
 import { decodeView, type TpsView } from "./pet-tps.ts";
 import { PROTOCOL_VERSION } from "./protocol.ts";
@@ -110,17 +111,19 @@ export interface PetPayload {
   assets: PetAssets;
   /** The speed readout: the figure in the bubble, how many conversations run, and the last figure for the pointer; null with the readout off. Absent from older mains. */
   tps: TpsView | null;
+  /** Effective UI language of the main process; absent from older mains, which counts as English. */
+  lang?: Lang;
 }
 
-export function encodePet(pet: ResolvedPet, mood: PetMood, assets: PetAssets, tps: TpsView | null = null): PetPayload {
-  return { v: PROTOCOL_VERSION, pet, mood, assets, tps };
+export function encodePet(pet: ResolvedPet, mood: PetMood, assets: PetAssets, tps: TpsView | null = null, lang: Lang = "en"): PetPayload {
+  return { v: PROTOCOL_VERSION, pet, mood, assets, tps, lang };
 }
 
 /** Null for anything but the current protocol: a newer main is ignored until ZCode restarts. */
 export function decodePet(payload: unknown): Omit<PetPayload, "v"> | null {
   if (!payload || typeof payload !== "object") return null;
-  const { v, pet, mood, assets, tps } = payload as Partial<PetPayload>;
+  const { v, pet, mood, assets, tps, lang } = payload as Partial<PetPayload>;
   if (v !== PROTOCOL_VERSION || !pet || !assets || !PET_MOODS.includes(mood as PetMood)) return null;
   // Whether desktop mode applies was decided by the main process; only the shape is checked here.
-  return { pet: resolvePet(pet, true, true), mood: mood as PetMood, assets, tps: decodeView(tps) };
+  return { pet: resolvePet(pet, true, true), mood: mood as PetMood, assets, tps: decodeView(tps), lang: isLang(lang) ? lang : "en" };
 }

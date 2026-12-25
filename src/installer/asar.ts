@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync, writeSync } from "node:fs";
 import { posix } from "node:path";
+import { t } from "../shared/i18n.ts";
 
 export const CANVAS_DIR = "zcode-canvas";
 export const BOOT_PATH = `out/${CANVAS_DIR}/boot.mjs`;
@@ -72,7 +73,7 @@ export interface PatchState {
 function readFully(fd: number, buffer: Buffer, position: number): void {
   for (let filled = 0; filled < buffer.length; ) {
     const read = readSync(fd, buffer, filled, buffer.length - filled, position + filled);
-    if (read === 0) throw new Error(`unexpected end of archive at byte ${position + filled}`);
+    if (read === 0) throw new Error(t("installer.asar.unexpectedEndAt", { position: position + filled }));
     filled += read;
   }
 }
@@ -89,14 +90,14 @@ export function readArchive(path: string): AsarArchive {
     // Guards against a truncated or non-asar file (a failed ZCode update, a wrong --zcode dir):
     // its garbage sizes would otherwise become a giant allocation or a confusing parse error.
     if (size < 16 || jsonLength < 2 || 16 + jsonLength > size || dataOffset < 16 + jsonLength || dataOffset > size)
-      throw new Error(`${path} is not a readable asar archive (${size} bytes, header ${headerPickleSize}, json ${jsonLength})`);
+      throw new Error(t("installer.asar.notArchive", { path, size, header: headerPickleSize, json: jsonLength }));
     const json = Buffer.alloc(jsonLength);
     readFully(fd, json, 16);
     let header: AsarHeader;
     try {
       header = JSON.parse(json.toString("utf8")) as AsarHeader;
     } catch {
-      throw new Error(`${path} has an unreadable asar header`);
+      throw new Error(t("installer.asar.unreadableHeader", { path }));
     }
     return { path, header, dataOffset, dataSize: size - dataOffset };
   } finally {
@@ -111,11 +112,11 @@ function findEntry(header: AsarHeader, file: string): AsarEntry | undefined {
 }
 
 export function readEntry(archive: AsarArchive, entry: AsarEntry): Buffer {
-  if (entry.unpacked || entry.size == null || entry.offset == null) throw new Error("entry is not packed in the archive");
+  if (entry.unpacked || entry.size == null || entry.offset == null) throw new Error(t("installer.asar.entryNotPacked"));
   const offset = Number(entry.offset);
   const { size } = entry;
   if (!Number.isInteger(offset) || !Number.isInteger(size) || offset < 0 || size < 0 || offset + size > archive.dataSize)
-    throw new Error(`entry ${entry.offset}+${size} lies outside the data of ${archive.path}`);
+    throw new Error(t("installer.asar.entryOutsideData", { offset: String(entry.offset), size, path: archive.path }));
   const fd = openSync(archive.path, "r");
   try {
     const buffer = Buffer.alloc(size);
@@ -128,7 +129,7 @@ export function readEntry(archive: AsarArchive, entry: AsarEntry): Buffer {
 
 export function readFile(archive: AsarArchive, file: string): Buffer {
   const entry = findEntry(archive.header, file);
-  if (!entry) throw new Error(`${file} not found in ${archive.path}`);
+  if (!entry) throw new Error(t("installer.asar.fileNotFound", { file, path: archive.path }));
   return readEntry(archive, entry);
 }
 
@@ -182,10 +183,7 @@ function pristine(archive: AsarArchive, restore: RestoreRecord | null): { header
  *  tool, a future ZCode), patching would silently shadow it and restoring would drop it for good. */
 function assertCanvasDirFree(base: { header: AsarHeader }, path: string): void {
   if (base.header.files.out?.files?.[CANVAS_DIR])
-    throw new Error(
-      `${path} already contains ${CANVAS_DIR}/, so a Canvas patch would overwrite it and a restore would lose it. ` +
-        "Refusing to touch the archive; reinstall ZCode or point --zcode at another install.",
-    );
+    throw new Error(t("installer.asar.canvasDirExists", { path, dir: CANVAS_DIR }));
 }
 
 export function bootSource(originalMain: string): string {
@@ -285,7 +283,7 @@ function hashPristinePrefixInto(hash: ReturnType<typeof createHash>, source: Asa
     const chunk = Buffer.alloc(4 * 1024 * 1024);
     for (let copied = 0; copied < base.dataSize; ) {
       const read = readSync(fd, chunk, 0, Math.min(chunk.length, base.dataSize - copied), source.dataOffset + copied);
-      if (read === 0) throw new Error("unexpected end of archive");
+      if (read === 0) throw new Error(t("installer.asar.unexpectedEnd"));
       hash.update(chunk.subarray(0, read));
       copied += read;
     }
@@ -316,10 +314,7 @@ function untouchedSincePatch(source: AsarArchive, base: { header: AsarHeader; da
 }
 
 function modifiedAfterPatchError(path: string): Error {
-  return new Error(
-    `${path} was modified by something else after the Canvas patch. Rewriting it could corrupt the archive, ` +
-      "so Canvas refuses to continue. Reinstall ZCode (or put back its official app.asar) first.",
-  );
+  return new Error(t("installer.asar.modifiedAfterPatch", { path }));
 }
 
 function writeArchive(source: AsarArchive, target: string, header: AsarHeader, dataSize: number, extra: Buffer[]) {
@@ -330,7 +325,7 @@ function writeArchive(source: AsarArchive, target: string, header: AsarHeader, d
     const chunk = Buffer.alloc(8 * 1024 * 1024);
     for (let copied = 0; copied < dataSize; ) {
       const read = readSync(input, chunk, 0, Math.min(chunk.length, dataSize - copied), source.dataOffset + copied);
-      if (read === 0) throw new Error("unexpected end of archive");
+      if (read === 0) throw new Error(t("installer.asar.unexpectedEnd"));
       writeSync(output, chunk, 0, read, position);
       position += read;
       copied += read;
@@ -370,8 +365,7 @@ export function writePatched(source: AsarArchive, target: string, canvasVersion:
     const measured = sha256File(source.path);
     if (measured !== originalHash)
       throw new Error(
-        `${source.path}: header does not round-trip byte for byte (${measured} vs ${originalHash}). ` +
-          "Canvas could not guarantee a byte-identical restore for this archive; refusing to patch it.",
+        t("installer.asar.noRoundTrip", { path: source.path, measured, original: originalHash }),
       );
   }
   const plan = planPatch(source, base, canvasVersion, originalHash, PATCH_FORMAT);
@@ -381,14 +375,14 @@ export function writePatched(source: AsarArchive, target: string, canvasVersion:
 /** Writes the original, unpatched archive to `target`. */
 export function writeRestored(source: AsarArchive, target: string) {
   const previous = inspect(source).restore;
-  if (!previous) throw new Error(`${source.path} carries no Canvas patch`);
+  if (!previous) throw new Error(t("installer.asar.noPatch", { path: source.path }));
   const base = pristine(source, previous);
   assertCanvasDirFree(base, source.path);
   if (!untouchedSincePatch(source, base, previous)) throw modifiedAfterPatchError(source.path);
   writeArchive(source, target, base.header, base.dataSize, []);
   // The caller only moves the result over the real app.asar once this function returned.
   if (previous.originalHash && sha256File(target) !== previous.originalHash)
-    throw new Error(`restoring ${source.path} did not reproduce the original archive byte for byte`);
+    throw new Error(t("installer.asar.restoreMismatch", { path: source.path }));
 }
 
 /** True when the patch already on disk is exactly what this build would write — same bootstrap

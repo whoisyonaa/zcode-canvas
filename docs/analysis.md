@@ -1,178 +1,180 @@
-# ZCode Canvas 前期分析
+[English](analysis.md) · [Русский](analysis.ru.md) · [中文](analysis.zh.md)
 
-> 基线：ZCode 开源仓库 `zai-org/ZCode` @ `29628c9`（3.14.3，2026-09-24）；
-> 本机官方安装版 `D:\ZCode`，`app.asar` 内 `@zcode/desktop` 3.14.3，Electron 41.0.3。
-> 参考项目克隆在 `D:\code\zai\_refs\`。
+# ZCode Canvas preliminary analysis
 
-## 1. 从源码确认的事实
+> Baseline: ZCode open-source repository `zai-org/ZCode` @ `29628c9` (3.14.3, 2026-09-24);
+> local official install `D:\ZCode`, `@zcode/desktop` 3.14.3 inside `app.asar`, Electron 41.0.3.
+> Reference projects cloned in `D:\code\zai\_refs\`.
 
-### 1.1 窗口与材质
+## 1. Facts confirmed from source
 
-`packages/desktop/src/main/desktopWindowChrome.ts` `buildDesktopWindowVisualOptions()`：
+### 1.1 Window and material
 
-| 平台 | 主窗口视觉选项 |
+`packages/desktop/src/main/desktopWindowChrome.ts` `buildDesktopWindowVisualOptions()`:
+
+| Platform | Main window visual options |
 |---|---|
 | Windows | `backgroundColor:"#00000000"`, `frame:false`, `backgroundMaterial:"acrylic"` |
 | macOS | `backgroundColor:"#00000000"`, `titleBarStyle:"hidden"`, `vibrancy:"under-window"` |
 | Linux | `backgroundColor:"#00000000"`, `transparent:true`, `frame:false` |
 
-**Windows 主窗口本来就是 acrylic 材质**，看起来不透明，只是因为
-`packages/ui/src/DesktopWindowFrame.tsx` 在 Windows/Linux 上给根容器
-`[data-desktop-window-frame="true"]` 加了不透明的 `bg-background-win-alt`；macOS 用的是半透明的
-`bg-background-alt`。所以“真·透明/毛玻璃”（透出桌面）在 Windows 上只需要改 CSS，
-不需要改 BrowserWindow。切换 mica / acrylic / none 则需要主进程调用 `win.setBackgroundMaterial()`。
+**The Windows main window already uses acrylic material.** It only looks opaque because
+`packages/ui/src/DesktopWindowFrame.tsx` gives the root container
+`[data-desktop-window-frame="true"]` an opaque `bg-background-win-alt` on Windows/Linux; macOS uses the translucent
+`bg-background-alt`. So "true transparency / frosted glass" (showing the desktop) on Windows only needs CSS changes,
+not BrowserWindow changes. Switching mica / acrylic / none, however, requires the main process to call `win.setBackgroundMaterial()`.
 
-社区项目都没有发现这一点，全部是“把背景 token 设成 transparent + 自己垫一层壁纸”。
+None of the community projects discovered this; all of them "set the background token to transparent + add their own wallpaper layer".
 
-### 1.2 渲染页、CSP、资源加载
+### 1.2 Renderer page, CSP, resource loading
 
-- 生产环境 `win.loadFile(out/renderer/index.html)`，origin 是 `file://`。
-- 主渲染页 **没有 CSP**（index.html 无 meta，主进程无 `onHeadersReceived` 注入）。
-- `GrantFileProtocolExtraPrivileges` fuse 开启。
-- 结论：壁纸可以直接用 `file:///...` URL 引用，不需要 data URL、本地 HTTP 服务、CORS/PNA 头。
+- Production uses `win.loadFile(out/renderer/index.html)`; the origin is `file://`.
+- The main renderer page **has no CSP** (no meta in index.html, no `onHeadersReceived` injection in the main process).
+- The `GrantFileProtocolExtraPrivileges` fuse is on.
+- Conclusion: wallpapers can be referenced directly with `file:///...` URLs; no data URLs, local HTTP server, or CORS/PNA headers are needed.
 
-### 1.3 主题与 Token 结构
+### 1.3 Theme and token structure
 
-- `packages/ui/src/styles.css`：Tailwind v4，`@theme`（基础）→ `.dark`（308 行）→ `.theme-zai-light`（461）→ `.theme-zai-dark`（606）。
-- `html, body, #root { background: transparent !important; }` 已存在。
-- 主题存在 localStorage `zcode-theme`：`light | dark | zai-light | zai-dark | system`，默认 `zai-dark`。
-  根节点 class 组合：`dark` + `theme-zai-dark` / `theme-zai-light` / 无（经典 light/dark）。
-- 平台 class：`platform-windows-desktop` / `platform-mac-desktop` / `platform-linux-desktop`。
-- 关键表面 token：`--color-background`、`-background-win-alt`、`-background-alt`、`-sidebar`、`-panel`、
-  `-header`、`-card`、`-popover`、`-input`、`-menu`、`-tab(-active)`、`-surface`、`-secondary`、
-  `-terminal-bg` 等；强调色 `--color-primary`、`-brand`、`-accent`；文字 `--color-foreground*`。
-- 代码/Diff 查看器 `@pierre/diffs` 在 Shadow DOM 里渲染，但颜色走 `--diffs-*` 自定义属性（会继承进 Shadow DOM），
-  不需要往 shadowRoot 里塞样式。
+- `packages/ui/src/styles.css`: Tailwind v4, `@theme` (base) → `.dark` (308 lines) → `.theme-zai-light` (461) → `.theme-zai-dark` (606).
+- `html, body, #root { background: transparent !important; }` already exists.
+- Themes are stored in localStorage `zcode-theme`: `light | dark | zai-light | zai-dark | system`, default `zai-dark`.
+  Root node class combinations: `dark` + `theme-zai-dark` / `theme-zai-light` / none (classic light/dark).
+- Platform classes: `platform-windows-desktop` / `platform-mac-desktop` / `platform-linux-desktop`.
+- Key surface tokens: `--color-background`, `-background-win-alt`, `-background-alt`, `-sidebar`, `-panel`,
+  `-header`, `-card`, `-popover`, `-input`, `-menu`, `-tab(-active)`, `-surface`, `-secondary`,
+  `-terminal-bg`, etc.; accent colors `--color-primary`, `-brand`, `-accent`; text `--color-foreground*`.
+- The code/diff viewer `@pierre/diffs` renders inside Shadow DOM, but colors come from `--diffs-*` custom properties (which inherit into Shadow DOM),
+  so there is no need to inject styles into shadowRoot.
 
-### 1.4 启动画面
+### 1.4 Startup screen
 
-- 没有独立 splash 窗口。`packages/desktop/src/renderer/index.html` 内联 `#loading` 遮罩：
-  96px 黑色渐变圆角 logo 壳 + 白色 SVG + `startup-logo-pop` 动画。
-- `#root` 初始 `opacity:0`，`body.zcode-startup-ready` 后淡入，`#loading` 随后移除。
-- 要可靠改启动画面，样式必须在 **首帧之前** 生效。CDP 注入做不到（连上时页面已经画完）。
+- There is no standalone splash window. `packages/desktop/src/renderer/index.html` has an inline `#loading` overlay:
+  a 96px black-gradient rounded logo shell + white SVG + `startup-logo-pop` animation.
+- `#root` starts at `opacity:0`, fades in after `body.zcode-startup-ready`, and `#loading` is removed afterward.
+- To change the startup screen reliably, styles must apply **before the first frame**. CDP injection cannot do this (by the time it attaches, the page has already painted).
 
-### 1.5 扩展点
+### 1.5 Extension points
 
-**官方没有任何外观扩展点**：无 custom CSS、无主题导入、插件系统只提供 skills/commands/hooks/MCP。
-`~/.zcode/v2/setting.json` 里也没有主题字段。所以“往官方进程里放代码”这件事本身仍然绕不开。
+**There are no official appearance extension points**: no custom CSS, no theme import, and the plugin system only offers skills/commands/hooks/MCP.
+`~/.zcode/v2/setting.json` has no theme fields either. So "putting code into the official process" is still unavoidable.
 
-### 1.6 官方安装版的 Electron fuse（读取自 `D:\ZCode\ZCode.exe`）
+### 1.6 Electron fuses of the official install (read from `D:\ZCode\ZCode.exe`)
 
-| Fuse | 状态 | 影响 |
+| Fuse | State | Impact |
 |---|---|---|
 | RunAsNode | on | |
-| EnableNodeOptionsEnvironmentVariable | on | 但 Electron 对打包应用禁用了 `NODE_OPTIONS --require` |
-| EnableNodeCliInspectArguments | on | `--inspect` 可用 |
-| EnableEmbeddedAsarIntegrityValidation | **off** | 修改 `app.asar` 不会被拒绝 |
+| EnableNodeOptionsEnvironmentVariable | on | But Electron disables `NODE_OPTIONS --require` for packaged apps |
+| EnableNodeCliInspectArguments | on | `--inspect` works |
+| EnableEmbeddedAsarIntegrityValidation | **off** | Modifying `app.asar` is not rejected |
 | OnlyLoadAppFromAsar | off | |
-| GrantFileProtocolExtraPrivileges | on | file:// 资源可加载 |
+| GrantFileProtocolExtraPrivileges | on | `file://` resources can load |
 
-`--remote-debugging-port` 在生产环境没有被屏蔽。
+`--remote-debugging-port` is not blocked in production either.
 
-### 1.7 更新
+### 1.7 Updates
 
-- electron-updater + 自定义 manifest provider；Windows 默认 `autoInstallOnAppQuit=false`，用户手动安装。
-- NSIS 安装器会重写安装目录 → **任何对 `app.asar` 的修改在更新后都会丢失**。
-- 本机 `D:\ZCode\resources` 对 Authenticated Users 有修改权限；装在 Program Files 时需要管理员权限。
+- electron-updater + a custom manifest provider; Windows defaults to `autoInstallOnAppQuit=false`, so users install manually.
+- The NSIS installer rewrites the install directory → **any modification to `app.asar` is lost after an update**.
+- On this machine, `D:\ZCode\resources` is writable by Authenticated Users; when installed in Program Files, admin rights are required.
 
-## 2. 社区项目的实现方式
+## 2. How community projects implement it
 
-| 项目 | 注入 | 壁纸传递 | 透明/玻璃 | 启动画面 | 形态 |
+| Project | Injection | Wallpaper delivery | Transparency / glass | Startup screen | Form |
 |---|---|---|---|---|---|
-| zcode-beautify | CDP（改快捷方式/注册表加端口）+ 常驻 daemon | data URL | token 半透明 + 壁纸层模糊 | 无 | CLI + ZCode 插件 + 页内悬浮面板 |
-| zcode-dream-skin | CDP + daemon + 浏览器控制面板 | data URL | getComputedStyle 采样后写内联变量 | 无 | CLI + Web 面板 |
-| zcode-eye-care | 重打包 asar，main 末尾追加 import 外部 loader，`insertCSS` | — | — | 无 | Python 安装器 |
-| zcode-skin-center | asar 追加文件，index.html 插 `<script>` | asar 内相对路径 | token rgba + 壁纸层 | 无 | CLI + 页内面板 |
-| zcode-mod-kit | `@electron/asar` 解包/重打包（2~3 分钟），index.html 插脚本 | file:// URL | token + `backdrop-filter` | 无 | Python TUI |
-| zcode-miku-theme | CDP + 看门狗强杀重启 + `--remote-allow-origins=*` | data URL | 8 位色 alpha | 无 | PowerShell 脚本 |
-| dream-work-theme | CDP（通用多应用管理器） | data URL / 本地 HTTP | 根容器透明 + `html::before` | 无 | 独立 Electron GUI |
+| zcode-beautify | CDP (shortcut/registry change to add a port) + resident daemon | data URL | translucent tokens + blurred wallpaper layer | none | CLI + ZCode plugin + in-page floating panel |
+| zcode-dream-skin | CDP + daemon + browser control panel | data URL | sample with getComputedStyle, then write inline variables | none | CLI + web panel |
+| zcode-eye-care | repack asar, append an import of an external loader to the end of main, `insertCSS` | — | — | none | Python installer |
+| zcode-skin-center | append files to asar, insert `<script>` into index.html | relative paths inside asar | rgba tokens + wallpaper layer | none | CLI + in-page panel |
+| zcode-mod-kit | `@electron/asar` unpack/repack (2–3 minutes), insert script into index.html | file:// URL | tokens + `backdrop-filter` | none | Python TUI |
+| zcode-miku-theme | CDP + watchdog force-kill/restart + `--remote-allow-origins=*` | data URL | 8-bit color alpha | none | PowerShell script |
+| dream-work-theme | CDP (generic multi-app manager) | data URL / local HTTP | root container transparent + `html::before` | none | standalone Electron GUI |
 
-共同点：都是 CSS 变量覆盖 + 底层壁纸；没人动原生材质；没人改启动画面。
+Common points: all use CSS variable overrides + a wallpaper underneath; no one touches native material; no one changes the startup screen.
 
-## 3. 哪些旧复杂度可以删掉
+## 3. Which old complexity can be dropped
 
-| 旧实现 | 为什么当时需要 | 现在 |
+| Old implementation | Why it was needed then | Now |
 |---|---|---|
-| DOM 探针脚本、`getComputedStyle` 采样、DevTools 侦察 token | 不知道 token 名和结构 | **删除**。token 契约直接从 `styles.css` 得到 |
-| `[class*="min-h-0"][class*="flex-1"]`、`:not(.shrink-0)` 这类类名猜测 | 没有稳定锚点 | **删除**。只用 token + 源码里明确的锚点（`data-desktop-window-frame`、主题/平台 class、`#loading`） |
-| 用 UI 文字（“选择项目”）判断路由 | 不知道路由结构 | **删除**（第一阶段不需要按页面区分） |
-| MutationObserver / 250ms 守卫把被 React 删掉的 `<style>` 挂回去 | 往 DOM 里塞 style | **删除**。用 Electron `insertCSS`，不进 DOM，React 碰不到 |
-| data URL 壁纸、localStorage 图片配额、本地 HTTP 服务 + CORS/PNA 头 | 以为有 CSP/跨域限制 | **删除**。无 CSP 的 file:// 页面直接引用 file:// 壁纸 |
-| 快捷方式/注册表改写、看门狗强杀重启、daemon 轮询 `/json/list` | CDP 只在带端口启动时可用，刷新即丢 | **删除**（不走 CDP） |
-| 暴露调试端口（miku 还开了 `--remote-allow-origins=*`） | 同上 | **删除**。ZCode 能执行命令，开放调试端口等于给本机任意进程远程控制权 |
-| 解包/重打包 2.7 万文件（2~3 分钟）、猜 asar 数据区偏移 | 把 asar 当黑盒 | **简化**。只改 `package.json` 一个条目 + 追加一个小引导文件，按标准格式重写头部 |
-| 版本白名单靠试 | 不知道每版改了什么 | **简化**。以源码 token 为契约，可按版本 diff `styles.css` 判断兼容性 |
+| DOM probe scripts, `getComputedStyle` sampling, DevTools token reconnaissance | Didn't know token names and structure | **Remove**. The token contract comes directly from `styles.css` |
+| Class-name guesses like `[class*="min-h-0"][class*="flex-1"]`, `:not(.shrink-0)` | No stable anchor | **Remove**. Use only tokens + explicit anchors in source (`data-desktop-window-frame`, theme/platform classes, `#loading`) |
+| Using UI text ("Select project") to detect routes | Didn't know route structure | **Remove** (stage one does not need per-page differentiation) |
+| MutationObserver / 250ms guard reattaching `<style>` elements deleted by React | Injecting style into the DOM | **Remove**. Use Electron `insertCSS`; it does not enter the DOM, so React cannot touch it |
+| data URL wallpapers, localStorage image quota, local HTTP server + CORS/PNA headers | Thought there were CSP/cross-origin restrictions | **Remove**. A `file://` page without CSP can reference `file://` wallpapers directly |
+| Shortcut/registry rewriting, watchdog force-kill/restart, daemon polling `/json/list` | CDP only works when launched with a port; lost on reload | **Remove** (no CDP) |
+| Exposing a debug port (miku even enabled `--remote-allow-origins=*`) | Same as above | **Remove**. ZCode can execute commands; an open debug port gives any local process remote control |
+| Unpacking/repacking 27k files (2–3 minutes), guessing the asar data-area offset | Treating asar as a black box | **Simplify**. Change only one `package.json` entry + append a small bootstrap file, rewriting the header in standard format |
+| Version allowlist by trial and error | Didn't know what changed in each release | **Simplify**. Use source tokens as the contract; diff `styles.css` per version to judge compatibility |
 
-## 4. 哪些仍然必要
+## 4. What is still necessary
 
-1. **必须往官方进程里放代码**：官方没有外观扩展点。
-2. **启动画面必须在首帧前生效**：只能在主进程/预加载层做，CDP 不行。
-3. **原生材质切换必须在主进程**：`setBackgroundMaterial` / `setVibrancy`。
-4. **官方更新会覆盖 `app.asar`**：需要一条命令重新应用，并能检测“补丁已丢失”。
-5. **修改 asar 时 ZCode 必须完全退出**（关窗只是进托盘）。
-6. **token 会随版本变化**：需要记录验证过的版本，但这次有源码可以对照。
+1. **Code must go into the official process**: there are no official appearance extension points.
+2. **The startup screen must take effect before the first frame**: only possible in the main process / preload layer; CDP cannot do it.
+3. **Native material switching must be in the main process**: `setBackgroundMaterial` / `setVibrancy`.
+4. **Official updates overwrite `app.asar`**: need a one-command re-apply and a way to detect "patch lost".
+5. **ZCode must be fully exited when modifying asar** (closing the window only minimizes to the tray).
+6. **Tokens change between versions**: need to record verified versions, though this time source is available for comparison.
 
-## 5. 推荐实现方式
+## 5. Recommended implementation approach
 
-**最小 asar 引导 + 外置运行时。**
+**Minimal asar bootstrap + external runtime.**
 
 ```
-官方 app.asar（只改两处）
- ├─ package.json               "main": "out/zcode-canvas/boot.mjs"   ← 唯一改动的原文件
- ├─ out/zcode-canvas/boot.mjs  ← 新增，约 20 行：
-        try { 加载 ~/.zcode-canvas/runtime/main.cjs } catch {}  // 出错不影响 ZCode
-        await import("../main/index.js")                       // 原入口照常启动
- └─ out/zcode-canvas/restore.json ← 新增：原 package.json 条目和原数据区长度
+Official app.asar (only two changes)
+ ├─ package.json               "main": "out/zcode-canvas/boot.mjs"   ← the only modified original file
+ ├─ out/zcode-canvas/boot.mjs  ← new, about 20 lines:
+        try { load ~/.zcode-canvas/runtime/main.cjs } catch {}  // errors must not affect ZCode
+        await import("../main/index.js")                       // original entry starts as usual
+ └─ out/zcode-canvas/restore.json ← new: original package.json entry and original data-area length
 
-~/.zcode-canvas/（用户目录，全部逻辑和资源在这里，升级 Canvas 不用再动 asar）
- ├─ runtime/main.cjs     主进程：注册 session 预加载、切换窗口材质、监听配置热更新
- ├─ runtime/preload.cjs  预加载：首帧前 webFrame.insertCSS（覆盖启动画面）
- ├─ themes/<id>/theme.json + 资源
- └─ config.json          当前主题、壁纸、透明度等
+~/.zcode-canvas/ (user directory; all logic and assets here, updating Canvas doesn't touch asar again)
+ ├─ runtime/main.cjs     main process: register session preload, switch window material, watch config hot reload
+ ├─ runtime/preload.cjs  preload: webFrame.insertCSS before the first frame (overrides the startup screen)
+ ├─ themes/<id>/theme.json + assets
+ └─ config.json          current theme, wallpaper, transparency, etc.
 ```
 
-为什么选它：
+Why choose it:
 
-- 不开任何调试端口，没有 daemon，所有启动入口（开始菜单、任务栏、协议唤起、托盘重启）都生效。
-- 运行时在 ZCode 自己的 main 之前加载，可以在首帧前注入 CSS，所以能改启动画面；能调用原生材质 API。
-- 对官方文件的改动是可审查的两处小改动；原数据区一个字节都不动，只在末尾追加，还原能做到逐字节一致。
-- 缺点：官方更新后需要重新执行一次 `apply`（几秒，不需要解包）。
+- Opens no debug port, has no daemon, and works for all launch entry points (Start menu, taskbar, protocol activation, tray restart).
+- The runtime loads before ZCode's own main, so CSS can be injected before the first frame (hence the startup screen can be changed) and native material APIs can be called.
+- The changes to official files are two small, reviewable edits; not a single byte of the original data area is touched, only appended, so restoration can be byte-for-byte exact.
+- Drawback: after an official update, `apply` must be run again (a few seconds; no unpacking needed).
 
-放弃的方案：
+Rejected approaches:
 
-- **CDP 注入**：要改所有启动入口、开调试端口、常驻进程，刷新即丢，做不了启动画面和原生材质。
-- **`--inspect-brk` 启动器**：不改安装文件，但同样只对经由启动器的启动生效，且短时暴露主进程调试端口。
-- **`NODE_OPTIONS=--require`**：Electron 对打包应用禁用。
-- **改 `index.html` 插脚本**：能改启动画面，但拿不到主进程能力（材质、文件监听）。
+- **CDP injection**: requires changing all launch entry points, opening a debug port, a resident process; lost on reload; cannot do the startup screen or native material.
+- **`--inspect-brk` launcher**: doesn't modify install files, but likewise only works for launches through the launcher, and briefly exposes the main-process debug port.
+- **`NODE_OPTIONS=--require`**: disabled by Electron for packaged apps.
+- **Editing `index.html` to insert a script**: can change the startup screen, but cannot access main-process capabilities (material, file watching).
 
-## 6. 平台风险
+## 6. Platform risks
 
-- **Windows**：首选。安装在用户可写目录时无需管理员。
-- **macOS**：修改 `.app` 内的 asar 会破坏代码签名封印；可能需要 ad-hoc 重签并触发“App 管理”权限提示。建议放到后续阶段。
+- **Windows**: first choice. No admin needed when installed in a user-writable directory.
+- **macOS**: modifying asar inside `.app` breaks the code-signature seal; may require ad-hoc re-signing and trigger "App Management" permission prompts. Suggest deferring to a later phase.
 
-## 7. 实现阶段的实测结论
+## 7. Findings from implementation-phase testing
 
-以下结论都在官方 3.14.3 的隔离副本上验证过（见 `scripts/sandbox.mjs`）。
+All findings below were verified on an isolated copy of official 3.14.3 (see `scripts/sandbox.mjs`).
 
-### 7.1 `resources/app/` 目录方案不可行
+### 7.1 The `resources/app/` directory approach is not viable
 
-本来想用 `resources/app/` 目录代替修改 asar：官方更新时，卸载器只删除 `.zcode-install-manifest` 里列出的文件，这个目录能保留下来。但 Electron 41 的加载顺序是 `app.asar` 优先，然后才是 `app`（`shell/common/node_bindings.cc`：`{"app.asar", "app", "default_app.asar"}`），只有 `app.asar` 不存在时才会加载 `app/`。所以最后还是修改 asar。
+We originally wanted to use a `resources/app/` directory instead of modifying asar: on official updates, the uninstaller only deletes files listed in `.zcode-install-manifest`, so this directory would survive. But Electron 41's load order prefers `app.asar`, then `app` (`shell/common/node_bindings.cc`: `{"app.asar", "app", "default_app.asar"}`); it loads `app/` only when `app.asar` is absent. So in the end we still modify asar.
 
-### 7.2 asar 补丁
+### 7.2 asar patch
 
-- 头部 JSON 用 `JSON.stringify(JSON.parse(raw))` 重新序列化后和原文逐字节一致。所以还原时只要写回原头部、截掉追加的字节，得到的文件就和原版完全相同（SHA-256 已比对）。
-- exe 里内嵌的 asar 完整性哈希和实际头部对不上：官方 afterPack 在计算哈希之后又改了 asar。所以不能拿它判断 asar 是否纯净，改用补丁自带的 `restore.json` 做标记。
-- 327MB 的 asar 打补丁连同校验约 0.6 秒，不需要解包。
-- ZCode 运行时 `app.asar` 被锁住，无法改名替换。这时补丁先存成 `app.asar.canvas-pending`，再由一个独立进程等 ZCode 退出后自动换上。
-  - 从 ZCode 自带终端派生的进程所在的 Job 对象限制位是 `0x1800`（允许脱离、没有“关闭即杀”），所以这个等待进程能活过 ZCode 退出。
-  - 等待期间如果 ZCode 被更新，`app.asar` 的大小或修改时间会变，等待进程发现后放弃替换，避免把旧版本换回去。
+- Re-serializing the header JSON with `JSON.stringify(JSON.parse(raw))` is byte-for-byte identical to the original. So to restore, just write back the original header and truncate the appended bytes; the resulting file is exactly the original (SHA-256 compared).
+- The asar integrity hash embedded in the exe does not match the actual header: the official afterPack modified the asar after computing the hash. So it cannot be used to judge whether the asar is pristine; use the patch's own `restore.json` as the marker instead.
+- Patching the 327MB asar plus verification takes about 0.6 seconds; no unpacking needed.
+- While ZCode is running, `app.asar` is locked and cannot be renamed or replaced. The patch is then saved as `app.asar.canvas-pending`, and a separate process swaps it in automatically after ZCode exits.
+  - The Job object limit flags for processes spawned from ZCode's built-in terminal are `0x1800` (breakaway allowed, no "kill on close"), so this waiting process survives ZCode's exit.
+  - If ZCode is updated while waiting, `app.asar`'s size or modification time changes; the waiting process detects this and abandons the swap, avoiding putting the old version back.
 
-### 7.3 运行时
+### 7.3 Runtime
 
-- ESM 入口里用顶层 `await import()` 导入官方入口，Electron 会等它执行完才触发 `ready`（Electron ESM 文档）。所以官方入口依然在 `ready` 之前运行，原有时序不变。
-- 故意让运行时一加载就抛异常，ZCode 仍能正常启动。
-- `session.registerPreloadScript` + `webFrame.insertCSS` 在首帧前生效，启动画面能被覆盖。
-- ZCode 要到首帧之后才给 `<html>` 加主题 class，所以启动画面阶段不知道当前是亮色还是暗色。壁纸遮罩因此在 `body.zcode-startup-ready` 之前保持隐藏，界面淡入时再显示。
-- 热更新：修改配置约 1 秒后生效（150ms 防抖）。
-- 毛玻璃：半透明 token 的原值在 `body` 上捕获、在 `#root` 上重新声明，避免自定义属性引用自己。弹出层挂在 `#root` 外面，保持不透明。
-- ZCode 会通过 `useDesktopNativeThemeSync` 把应用主题同步到 `nativeTheme`，所以 Mica 材质的深浅会跟着 ZCode 的亮色 / 暗色走，Canvas 不需要处理。
+- Using top-level `await import()` in the ESM entry to import the official entry: Electron waits for it to finish before firing `ready` (Electron ESM docs). So the official entry still runs before `ready`, preserving the original timing.
+- Deliberately throwing an exception as soon as the runtime loads still lets ZCode start normally.
+- `session.registerPreloadScript` + `webFrame.insertCSS` take effect before the first frame, so the startup screen can be overridden.
+- ZCode adds the theme class to `<html>` only after the first frame, so the startup screen doesn't know whether the current mode is light or dark. The wallpaper overlay therefore stays hidden until `body.zcode-startup-ready` and appears as the interface fades in.
+- Hot reload: config changes take effect after about 1 second (150ms debounce).
+- Frosted glass: the original values of translucent tokens are captured on `body` and redeclared on `#root`, avoiding custom properties referencing themselves. Popovers mount outside `#root` and stay opaque.
+- ZCode syncs the app theme to `nativeTheme` via `useDesktopNativeThemeSync`, so Mica's light/dark follows ZCode's light/dark; Canvas doesn't need to handle it.

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { setLang } from "../src/shared/i18n.ts";
 import {
   keepSignature,
   macSignature,
@@ -15,6 +16,9 @@ import {
   type BundleIdentity,
   type SignatureDependencies,
 } from "../src/installer/signature.ts";
+
+// English default messages are asserted below; keep the process-wide language pinned.
+setLang("en");
 
 // The binaries stand in as files that start with the 64-bit Mach-O magic. After the magic (or at the
 // start of a seal) each owned file carries "<version>:<name>", so the "codesign" below can read the
@@ -135,20 +139,24 @@ test("macSignature tells an official bundle from an ad-hoc one", () => {
  * A bundle and a Canvas home, with the official signature kept and the bundle then re-signed ad-hoc:
  * the state `restore` finds on a Mac where Canvas is applied.
  */
-function applied(): { bundle: string; home: string; deps: SignatureDependencies } {
+function applied(): { bundle: string; home: string; deps: SignatureDependencies; officialMode: number } {
   const bundle = makeBundle();
+  const officialMode = statSync(join(bundle, MAIN)).mode & 0o777;
   const home = mkdtempSync(join(tmpdir(), "zc-signature-home-"));
   const deps = codesignOf(bundle);
   keepSignature(home, bundle, "0.0.0-test", deps);
   resignAdHoc(bundle);
   chmodSync(join(bundle, MAIN), 0o600);
-  return { bundle, home, deps };
+  return { bundle, home, deps, officialMode };
 }
 
 test("keepSignature copies the signed files once per install", () => {
   const bundle = makeBundle();
   const home = mkdtempSync(join(tmpdir(), "zc-signature-home-"));
   const deps = codesignOf(bundle);
+  // Windows keeps only the read-only bit in POSIX modes, so compare against what the filesystem reports.
+  const mainMode = statSync(join(bundle, MAIN)).mode & 0o777;
+  if (process.platform !== "win32") assert.equal(mainMode, 0o755, "the fixture marked the executable");
   assert.equal(signatureBackupState(home, bundle, deps), "none");
 
   const saved = keepSignature(home, bundle, "0.6.0-test", deps);
@@ -164,7 +172,7 @@ test("keepSignature copies the signed files once per install", () => {
   assert.deepEqual(manifest.identity, IDENTITY);
   assert.deepEqual(manifest.files.map((file) => file.path).sort(), SORTED);
   for (const path of SORTED) assert.ok(readFileSync(join(dir, "files", path)).equals(contentOf(path, OFFICIAL)), `${path} was copied as it is`);
-  assert.equal(manifest.files.find((file) => file.path === MAIN)?.mode, 0o755);
+  assert.equal(manifest.files.find((file) => file.path === MAIN)?.mode, mainMode);
   assert.equal(signatureBackupState(home, bundle, deps), "ready");
 
   // Already kept for this install: not made again while the bundle is official.
@@ -185,11 +193,12 @@ test("keepSignature copies the signed files once per install", () => {
 });
 
 test("restoreSignature puts the official files back, byte for byte and with their modes", () => {
-  const { bundle, home, deps } = applied();
+  const { bundle, home, deps, officialMode } = applied();
   assert.ok(allAre(bundle, ADHOC));
   assert.deepEqual(restoreSignature(home, bundle, reSign, deps), { result: "restored" });
   for (const path of SORTED) assert.ok(readFileSync(join(bundle, path)).equals(contentOf(path, OFFICIAL)), `${path} is official again`);
-  assert.equal(statSync(join(bundle, MAIN)).mode & 0o777, 0o755);
+  assert.equal(statSync(join(bundle, MAIN)).mode & 0o777, officialMode);
+  if (process.platform !== "win32") assert.equal(statSync(join(bundle, MAIN)).mode & 0o777, 0o755);
   assert.deepEqual(stagedLeftovers(bundle), []);
   // Nothing left to do for a bundle that is official again.
   assert.deepEqual(restoreSignature(home, bundle, reSign, deps), { result: "official" });
@@ -249,7 +258,7 @@ test("when the put-back does not verify, the bundle is re-signed ad-hoc", () => 
   const { bundle, home, deps } = applied();
   const result = restoreSignature(home, bundle, reSign, { ...deps, verification: () => "a sealed resource is missing or invalid" });
   assert.equal(result.result, "failed");
-  assert.equal(result.detail, "a sealed resource is missing or invalid；ZCode 保持 ad-hoc 签名。");
+  assert.equal(result.detail, "a sealed resource is missing or invalid; ZCode keeps its ad-hoc signature.");
   assert.ok(allAre(bundle, ADHOC));
   assert.deepEqual(stagedLeftovers(bundle), []);
   assert.equal(putBackInterrupted(home, bundle), false);
@@ -313,7 +322,7 @@ test("when even the re-sign fails the bundle stays marked, so the next run settl
   rmSync(join(signatureBackupDir(home, bundle), "put-back-in-progress"));
   const failed = restoreSignature(home, bundle, stuck, { ...deps, verification: () => "a sealed resource is missing or invalid" });
   assert.equal(failed.result, "failed");
-  assert.match(failed.detail ?? "", /没能回到 ad-hoc 签名: codesign: internal error/);
+  assert.match(failed.detail ?? "", /could not return to the ad-hoc signature: codesign: internal error/);
   assert.match(failed.detail ?? "", /codesign --force --deep --sign - "/);
   assert.equal(putBackInterrupted(home, bundle), true);
   cleanup(dirname(bundle), home);

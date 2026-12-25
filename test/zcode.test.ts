@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { setLang } from "../src/shared/i18n.ts";
 import { readArchive, writePatched, writeRestored } from "../src/installer/asar.ts";
 import { writeFuseFixture } from "./fuse-fixture.ts";
 import { makeArchive } from "./make-archive.ts";
@@ -20,6 +21,9 @@ import {
   sudoOwner,
   type Installation,
 } from "../src/installer/zcode.ts";
+
+// English default messages are asserted below; keep the process-wide language pinned.
+setLang("en");
 
 /**
  * A fake install with a real (minimal) app.asar in the layout installationAt resolves on this
@@ -82,7 +86,7 @@ test("a failed re-sign after the swap throws, but the patch itself stays applied
     () => applyPatch(install, "0.0.0-test", import.meta.filename, { resign: () => "codesign: internal error" }),
     (error: unknown) => {
       assert.ok(error instanceof ResignError);
-      assert.match(error.message, /app\.asar 已替换/);
+      assert.match(error.message, /app\.asar was replaced/);
       assert.match(error.message, /codesign --force --deep --sign -/);
       assert.match(error.message, /codesign: internal error/);
       return true;
@@ -112,7 +116,7 @@ test("the ASAR integrity gate blocks writes and still permits restore", () => {
   const change = () => assert.fail("a refused apply must stop before setup, backup and re-sign");
   const options = { setup: change, beforeRewrite: change, resign: change };
 
-  assert.throws(() => applyPatch(install, "0.0.0-test", import.meta.filename, options), /已开启 ASAR 完整性校验/);
+  assert.throws(() => applyPatch(install, "0.0.0-test", import.meta.filename, options), /ASAR integrity checking is enabled/);
   assert.deepEqual(readFileSync(install.asar), patched);
   assert.equal(existsSync(`${install.asar}.canvas-tmp`), false);
   assert.equal(existsSync(`${install.asar}.canvas-pending`), true);

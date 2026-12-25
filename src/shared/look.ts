@@ -6,6 +6,7 @@ import { filteredBackdrop, generatePalette, isPaletteColor, PALETTE_VARIANTS, ty
 import type { PetSpec } from "./pet.ts";
 import { isSafeCssValue, COLOR_TOKEN } from "./css.ts";
 import { asDecor, IMAGE_EXTENSIONS, mapDecorFiles, mergeDecor, resolveDecor, type DecorSpec, type ResolvedDecor } from "./decor.ts";
+import { t, type Lang, type LangSetting } from "./i18n.ts";
 
 export type Mode = "dark" | "light";
 export type Material = "acrylic" | "mica" | "tabbed" | "none";
@@ -73,7 +74,7 @@ export const FORMAT_VERSION = 1;
 
 export const MODES: readonly Mode[] = ["dark", "light"];
 
-export const SCHEMA_URL = "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json";
+export const SCHEMA_URL = "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json";
 
 /**
  * Wallpaper for both modes, optionally refined per mode: fields in `dark` / `light` override the
@@ -125,6 +126,12 @@ export interface ThemeManifest extends LookSpec {
   format?: number;
   name: string;
   description?: string;
+  /** Russian theme name; `name` is the English/default one. */
+  nameRu?: string;
+  /** Russian description; `description` is the English/default one. */
+  descriptionRu?: string;
+  /** Russian display labels for names the theme defines itself (dark tiers, watermark emblems). */
+  labelsRu?: Record<string, string>;
   author?: string;
   /** Version of the theme itself. */
   version?: string;
@@ -141,6 +148,8 @@ export interface CanvasConfig extends LookSpec {
   enabled?: boolean;
   /** Active theme id (folder name), or null for none. */
   theme?: string | null;
+  /** UI language: "auto" follows the system locale, "en" or "ru" force one. Not part of the look. */
+  language?: LangSetting;
   /** The desktop pet (shared/pet.ts). Not part of the look: never saved into a theme. */
   pet?: PetSpec;
 }
@@ -225,13 +234,10 @@ export function readConfig(home: string): CanvasConfig {
     parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     // V8's message already names the offending token and position; add the file and a way out.
-    throw new Error(
-      `配置文件 ${file} 不是有效的 JSON（${(error as Error).message}）。\n` +
-        "  请修正语法错误后重试；或删除该文件，主题设置会回到默认。",
-    );
+    throw new Error(t("shared.config.invalidJson", { file, message: (error as Error).message }));
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`配置文件 ${file} 的内容不是 JSON 对象。\n  请修正后重试；或删除该文件，主题设置会回到默认。`);
+    throw new Error(t("shared.config.notObject", { file }));
   }
   return { ...DEFAULT_CONFIG, ...(parsed as CanvasConfig) };
 }
@@ -423,8 +429,8 @@ export interface MergedLook {
 function checkedColors(tokens: Record<string, string>, label: string, warnings: string[]) {
   const valid: Record<string, string> = {};
   for (const [key, value] of Object.entries(tokens)) {
-    if (!COLOR_TOKEN.test(key)) warnings.push(`ignored ${label}.${JSON.stringify(key)}: not a color token, move it to vars`);
-    else if (!isSafeCssValue(value, "color")) warnings.push(`ignored unsafe value for ${label}.${key}`);
+    if (!COLOR_TOKEN.test(key)) warnings.push(t("shared.look.ignoredNotColorToken", { label, key: JSON.stringify(key) }));
+    else if (!isSafeCssValue(value, "color")) warnings.push(t("shared.look.ignoredUnsafeColor", { label, key }));
     else valid[key] = value;
   }
   return valid;
@@ -478,7 +484,7 @@ export function mergeLayers(layers: LookSpec[], warnings: string[] = []): Merged
     const label = `darkTiers.${JSON.stringify(name)}`;
     if (tokens && typeof tokens === "object" && !Array.isArray(tokens)) darkTiers[name] = checkedColors(tokens, label, warnings);
     else {
-      warnings.push(`ignored invalid ${label}`);
+      warnings.push(t("shared.look.ignoredInvalid", { label }));
       delete darkTiers[name];
     }
   }
@@ -581,18 +587,34 @@ export function resolveLook(config: CanvasConfig, theme: ThemeEntry | null, home
   };
 }
 
-const MANIFEST_KEYS = new Set<string>(["$schema", "format", "name", "description", "author", "version", "license", "source", "modes", ...LOOK_KEYS]);
+/** Display name of a theme in `lang`: `nameRu` for Russian when present, `name` otherwise. */
+export function themeName(manifest: Pick<ThemeManifest, "name" | "nameRu">, lang: Lang): string {
+  return lang === "ru" && manifest.nameRu ? manifest.nameRu : manifest.name;
+}
+
+/** Description of a theme in `lang`: `descriptionRu` for Russian when present, `description` otherwise. */
+export function themeDescription(manifest: Pick<ThemeManifest, "description" | "descriptionRu">, lang: Lang): string | undefined {
+  return lang === "ru" && manifest.descriptionRu ? manifest.descriptionRu : manifest.description;
+}
+
+/** Label of a theme-defined name (dark tier, watermark emblem) in `lang`. */
+export function themeLabel(labelsRu: Record<string, string> | undefined, key: string, lang: Lang): string {
+  return lang === "ru" ? labelsRu?.[key] ?? key : key;
+}
+
+const MANIFEST_KEYS = new Set<string>(["$schema", "format", "name", "description", "nameRu", "descriptionRu", "labelsRu", "author", "version", "license", "source", "modes", ...LOOK_KEYS]);
 
 /** Problems in a theme.json that do not stop it from loading. */
 export function checkManifest(id: string, manifest: ThemeManifest): string[] {
   const warnings: string[] = [];
   const format = manifest.format ?? FORMAT_VERSION;
-  if (!Number.isInteger(format) || format < 1) warnings.push(`theme "${id}": invalid format ${JSON.stringify(manifest.format)}`);
+  if (!Number.isInteger(format) || format < 1)
+    warnings.push(t("shared.look.invalidFormat", { id, format: JSON.stringify(manifest.format) }));
   else if (format > FORMAT_VERSION)
-    warnings.push(`theme "${id}" uses format ${format}; this Canvas understands format ${FORMAT_VERSION}, update zcode-canvas`);
-  for (const key of Object.keys(manifest)) if (!MANIFEST_KEYS.has(key)) warnings.push(`theme "${id}": unknown field "${key}"`);
+    warnings.push(t("shared.look.newerFormat", { id, format, understood: FORMAT_VERSION }));
+  for (const key of Object.keys(manifest)) if (!MANIFEST_KEYS.has(key)) warnings.push(t("shared.look.unknownField", { id, key }));
   if (manifest.modes !== undefined && (!Array.isArray(manifest.modes) || manifest.modes.some((m) => !MODES.includes(m))))
-    warnings.push(`theme "${id}": modes must be a list of "dark" / "light"`);
+    warnings.push(t("shared.look.invalidModes", { id }));
   return warnings;
 }
 
@@ -604,7 +626,7 @@ export function loadLook(home: string, extraBuiltinDirs: string[] = []): { look:
   let theme: ThemeEntry | null = null;
   if (config.theme) {
     theme = listThemes(home, extraBuiltinDirs).find((t) => t.id === config.theme) ?? null;
-    if (!theme) warnings.push(`theme "${config.theme}" not found`);
+    if (!theme) warnings.push(t("shared.look.themeNotFound", { id: config.theme }));
     else warnings.push(...checkManifest(theme.id, theme.manifest));
   }
   return { look: resolveLook(config, theme, home), warnings };

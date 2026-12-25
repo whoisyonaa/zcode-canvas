@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { t } from "../shared/i18n.ts";
 import { readConfig, writeConfigAtomic, type CanvasConfig } from "../shared/look.ts";
 import { storeWallpaper, WALLPAPER_EXTENSIONS, withUnobscuredOverlay } from "../shared/wallpaper-store.ts";
 
@@ -12,49 +13,51 @@ export interface WallpaperImportResult {
 }
 
 function fail(message: string): never {
-  throw new Error(`Wallpaper Engine 导入失败: ${message}`);
+  throw new Error(t("cli.wallpaper.importFailed", { message }));
 }
 
 function projectFile(projectDir: string, value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim()) fail(`project.json 缺少 ${label} 文件路径`);
+  if (typeof value !== "string" || !value.trim()) fail(t("cli.wallpaper.missingField", { label }));
   if (isAbsolute(value) || value.includes("\\") || value.split("/").some((part) => part === "..")) {
-    fail(`${label} 路径必须是项目目录内的相对路径`);
+    fail(t("cli.wallpaper.relativePath", { label }));
   }
   const file = resolve(projectDir, value);
   const rel = relative(resolve(projectDir), file);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) fail(`${label} 路径超出项目目录`);
-  if (!existsSync(file) || !statSync(file).isFile()) fail(`${label} 文件不存在: ${value}`);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) fail(t("cli.wallpaper.outsideProject", { label }));
+  if (!existsSync(file) || !statSync(file).isFile()) fail(t("cli.wallpaper.fileMissing", { label, value }));
   const extension = extname(file).toLowerCase();
   if (!WALLPAPER_EXTENSIONS.includes(extension)) {
-    fail(`${label} 不是支持的图片格式（支持 ${WALLPAPER_EXTENSIONS.map((ext) => ext.slice(1)).join("/")}）: ${value}`);
+    const formats = WALLPAPER_EXTENSIONS.map((ext) => ext.slice(1)).join("/");
+    fail(t("cli.wallpaper.unsupportedFormat", { label, formats, value }));
   }
   return file;
 }
 
 /** Import only a user-selected, local Wallpaper Engine image or preview. */
 export function importWallpaper(projectDirectory: string, home: string, preview = false): WallpaperImportResult {
-  if (!projectDirectory) fail("请指定 Wallpaper Engine 项目目录");
+  if (!projectDirectory) fail(t("cli.wallpaper.needProject"));
   const projectDir = resolve(projectDirectory);
-  if (!existsSync(projectDir) || !statSync(projectDir).isDirectory()) fail(`项目目录不存在: ${projectDirectory}`);
+  if (!existsSync(projectDir) || !statSync(projectDir).isDirectory())
+    fail(t("cli.wallpaper.projectMissing", { dir: projectDirectory }));
   const manifestPath = join(projectDir, "project.json");
-  if (!existsSync(manifestPath)) fail("项目目录中没有 project.json");
+  if (!existsSync(manifestPath)) fail(t("cli.wallpaper.noProjectJson"));
   let manifest: { type?: unknown; file?: unknown; preview?: unknown };
   try {
     manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as typeof manifest;
   } catch {
-    fail("project.json 不是有效 JSON");
+    fail(t("cli.wallpaper.invalidProjectJson"));
   }
 
   const type = typeof manifest.type === "string" ? manifest.type.toLowerCase() : "";
   let source: string;
   if (type === "image") {
-    if (preview) fail("image 项目已有原图入口，不需要 --preview；请直接导入");
+    if (preview) fail(t("cli.wallpaper.imagePreviewNotNeeded"));
     source = projectFile(projectDir, manifest.file, "image");
   } else if (PREVIEW_TYPES.has(type)) {
-    if (!preview) fail(`${type} 项目不是静态原图；如需导入其静态预览图，请显式使用 --preview`);
+    if (!preview) fail(t("cli.wallpaper.previewRequired", { type }));
     source = projectFile(projectDir, manifest.preview, "preview");
   } else {
-    fail(`不支持的项目类型 ${JSON.stringify(manifest.type)}；仅支持 type=image，或 scene/video/web 的 --preview`);
+    fail(t("cli.wallpaper.unsupportedType", { type: JSON.stringify(manifest.type) ?? "undefined" }));
   }
 
   const destination = storeWallpaper(source, home, [basename(projectDir)]);

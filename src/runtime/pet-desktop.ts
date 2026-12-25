@@ -3,7 +3,7 @@
 // minimized, in the tray or covered. Electron is handed in rather than imported, so the window's
 // lifecycle can be tested outside ZCode.
 //
-// Why it is built the way it is (docs/design.md, "桌宠的边界"):
+// Why it is built the way it is (docs/design.md, "Boundaries of the desktop pet"):
 // - BaseWindow, not BrowserWindow: ZCode picks windows from BrowserWindow.getAllWindows() (last
 //   window, OAuth and update fallbacks) and listens to browser-window-created; a BaseWindow is
 //   invisible to all of that.

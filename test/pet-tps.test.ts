@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { zcodeLogFile } from "../src/runtime/pet-log.ts";
 import { createPetService, type PetPage } from "../src/runtime/pet-service.ts";
 import { createUsageReader, zcodeUsageDb } from "../src/runtime/pet-usage.ts";
-import { speedTier, speedWord } from "../src/runtime/pet-quotes.ts";
+import { speedTier, speedWord, warmupWord } from "../src/runtime/pet-quotes.ts";
 import { formatTps } from "../src/runtime/pet-readout.ts";
 import { resolvePet, type PetPayload } from "../src/shared/pet.ts";
 import { PET_TIMING } from "../src/shared/pet-state.ts";
@@ -307,14 +307,26 @@ test("the service reads usage only with the readout on, and pushes readings as t
 });
 
 test("speed words follow how fast models really write, and figures show the precision they have", () => {
-  const said = (value: number) => speedWord(value);
-  assert.equal(said(32), "慢吞吞~", "an overloaded endpoint");
-  assert.equal(said(83), "唰唰唰！", "GLM-5.3, usually past 80");
-  assert.equal(said(143), "唰唰唰！", "Claude Opus");
-  assert.equal(said(205), "嗖嗖嗖！", "DeepSeek V4 Flash, past 200");
-  assert.equal(said(301), "光速狐狐！", "Haiku");
-  assert.equal(said(1346), "破表啦！", "highspeed models");
+  const said = (value: number, lang: "en" | "ru" = "en") => speedWord(value, lang);
+  assert.equal(said(32), "Slowpoke~", "an overloaded endpoint");
+  assert.equal(said(83), "Swish swish swish!", "GLM-5.3, usually past 80");
+  assert.equal(said(143), "Swish swish swish!", "Claude Opus");
+  assert.equal(said(205), "Zoom zoom zoom!", "DeepSeek V4 Flash, past 200");
+  assert.equal(said(301), "Light-speed fox!", "Haiku");
+  assert.equal(said(1346), "Off the charts!", "highspeed models");
+  assert.equal(said(32, "ru"), "Медленно~", "Russian: an overloaded endpoint");
+  assert.equal(said(83, "ru"), "Вжик-вжик-вжик!", "Russian: GLM-5.3, usually past 80");
+  assert.equal(said(143, "ru"), "Вжик-вжик-вжик!", "Russian: Claude Opus");
+  assert.equal(said(205, "ru"), "Вжух-вжух-вжух!", "Russian: DeepSeek V4 Flash, past 200");
+  assert.equal(said(301, "ru"), "Лисичка на скорости света!", "Russian: Haiku");
+  assert.equal(said(1346, "ru"), "Зашкалило!", "Russian: highspeed models");
+  // Tier boundaries speak the same words in both languages.
   assert.deepEqual([0, 39.9, 40, 80, 150, 300, 1000].map(speedTier), [0, 0, 1, 2, 3, 4, 5]);
+  assert.deepEqual([40, 80, 150, 300, 1000].map((value) => said(value)), ["Steady~", "Swish swish swish!", "Zoom zoom zoom!", "Light-speed fox!", "Off the charts!"]);
+  assert.deepEqual([40, 80, 150, 300, 1000].map((value) => said(value, "ru")), ["Ровненько~", "Вжик-вжик-вжик!", "Вжух-вжух-вжух!", "Лисичка на скорости света!", "Зашкалило!"]);
+  assert.equal(warmupWord(), "Warming up~");
+  assert.equal(warmupWord("en"), "Warming up~");
+  assert.equal(warmupWord("ru"), "Разогреваюсь~");
   assert.deepEqual([formatTps(48.26, "live"), formatTps(9.44, "warmup"), formatTps(48.26, "final"), formatTps(143.2, "final")], ["48", "9.4", "48.3", "143"]);
 });
 

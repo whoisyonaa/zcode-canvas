@@ -8,7 +8,7 @@ import { basename, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildCss, isSafeCssValue } from "../shared/css.ts";
 import { GLASS_REGIONS, type GlassRegion, type GlassRegionSpec } from "../shared/glass.ts";
-import { listThemes, LOOK_KEYS, MATERIALS, readConfig, resolveLook, STARTUP_ANIMATIONS, WALLPAPER_FITS, writeConfigAtomic, type CanvasConfig, type GlassSpec, type Material, type Mode, type ResolvedLook, type StartupAnimation, type ThemeEntry, type ThemeManifest, type WallpaperFit, type WallpaperLayer } from "../shared/look.ts";
+import { listThemes, LOOK_KEYS, MATERIALS, readConfig, resolveLook, STARTUP_ANIMATIONS, themeLabel, themeName, WALLPAPER_FITS, writeConfigAtomic, type CanvasConfig, type GlassSpec, type Material, type Mode, type ResolvedLook, type StartupAnimation, type ThemeEntry, type ThemeManifest, type WallpaperFit, type WallpaperLayer } from "../shared/look.ts";
 import type { DecorSpec } from "../shared/decor.ts";
 import { isPaletteColor, PALETTE_VARIANTS, type PaletteSpec, type PaletteVariant } from "../shared/palette.ts";
 import { desktopPetAvailability, parsePetPatch, type DesktopPetAvailability } from "../shared/pet.ts";
@@ -16,6 +16,7 @@ import { positionAxes } from "../shared/position.ts";
 import { CHANNEL_PANEL_APPLY, CHANNEL_PANEL_GET, CHANNEL_PANEL_PICK_WALLPAPER, CHANNEL_PANEL_PREVIEW, CHANNEL_PANEL_SAVE_THEME, CHANNEL_PANEL_SELECT_WALLPAPER } from "../shared/protocol.ts";
 import { saveLookAsTheme } from "../shared/save-theme.ts";
 import { storedWallpaperPath, storeWallpaper, WALLPAPER_EXTENSIONS, wallpaperDisplayName, withUnobscuredOverlay } from "../shared/wallpaper-store.ts";
+import { normalizeLangSetting, resolveLang, t, type Lang } from "../shared/i18n.ts";
 
 export interface PanelThemeInfo {
   id: string;
@@ -52,6 +53,10 @@ export interface PanelData {
   imageUrl: Record<Mode, string | null>;
   /** The user's own wallpaper override (file name only), and whether the theme ships one instead. */
   wallpaper: { id: string | null; file: string | null; fromTheme: boolean };
+  /** The effective UI language: config.language when set, otherwise the system locale. */
+  language: Lang;
+  /** Display labels of theme-defined names (dark tiers, emblems) in the effective language. */
+  labels: Record<string, string>;
 }
 
 function themeHasWallpaper(manifest: ThemeManifest): boolean {
@@ -106,6 +111,7 @@ function selectedStoredWallpaperId(home: string, image: unknown): string | null 
 
 export function readPanelData(home: string): PanelData {
   const config = readConfig(home);
+  const lang = resolveLang(config.language);
   const themes = listThemes(home);
   const wallpapers = listStoredWallpapers(home);
   const id = selectedStoredWallpaperId(home, config.wallpaper?.image);
@@ -126,9 +132,13 @@ export function readPanelData(home: string): PanelData {
     const image = effective.wallpaper[mode]?.image;
     try { return image ? pathToFileURL(image).href : null; } catch { return null; }
   };
+  const labels = Object.fromEntries([
+    ...effective.darkTiers,
+    ...(effective.decor.watermark?.emblems ?? []),
+  ].map((name) => [name, themeLabel(active?.manifest.labelsRu, name, lang)]));
   return {
     config,
-    themes: themes.map(({ id, manifest, builtin }) => ({ id, name: manifest.name, builtin, swatch: themeSwatch(manifest) })),
+    themes: themes.map(({ id, manifest, builtin }) => ({ id, name: themeName(manifest, lang), builtin, swatch: themeSwatch(manifest) })),
     wallpapers,
     effective,
     defaults: resolveLook({ theme: config.theme }, active ?? null, home),
@@ -149,6 +159,8 @@ export function readPanelData(home: string): PanelData {
     petDesktop: desktopPetAvailability(process.platform, process.env),
     imageUrl: { dark: imageUrl("dark"), light: imageUrl("light") },
     wallpaper: { id: id && wallpapers.some((entry) => entry.id === id) ? id : null, file, fromTheme },
+    language: lang,
+    labels,
   };
 }
 
@@ -206,6 +218,8 @@ export interface PanelInput {
   /** The name of one of the theme's dark tiers; null goes back to the theme's own. */
   darkTier?: unknown;
   startupAnimation?: unknown;
+  /** UI language: "auto" follows the system locale, or "en" / "ru". */
+  language?: unknown;
 }
 
 type DecorSection = Exclude<keyof DecorSpec, "selection" | "caret">;
@@ -236,7 +250,7 @@ const REGION_INPUT_KEYS = Object.keys(REGION_INPUTS) as RegionInput[];
 const PANEL_INPUT_KEYS = new Set([
   "enabled", "theme", "wallpaper", "fit", ...Object.keys(WALLPAPER_NUMBERS), ...REGION_INPUT_KEYS,
   "glassOpacity", "glassBlur", "material", "accent", "radius", "palette", "positionX", "positionY", "reset", "clearOverlay", "discard", "unset", "pet",
-  "texture", "textureSidebar", "watermark", "watermarkStyle", "watermarkEmblem", "buttonTexture", "buttonMotion", "cardLine", "corners", "mark", "darkTier", "startupAnimation",
+  "texture", "textureSidebar", "watermark", "watermarkStyle", "watermarkEmblem", "buttonTexture", "buttonMotion", "cardLine", "corners", "mark", "darkTier", "startupAnimation", "language",
 ]);
 const UNSET_KEYS = new Set(["glassOpacity", "glassBlur", "radius", "positionX", "positionY", ...Object.keys(WALLPAPER_NUMBERS), ...REGION_INPUT_KEYS]);
 
@@ -377,6 +391,13 @@ export function applyPanelInput(config: CanvasConfig, input: PanelInput, home: s
   if (input.enabled !== undefined) {
     if (typeof input.enabled !== "boolean") throw new Error("invalid enabled request");
     next.enabled = input.enabled;
+  }
+  if (input.language !== undefined) {
+    const setting = normalizeLangSetting(input.language);
+    if (!setting) throw new Error("invalid language request");
+    // "auto" is the default, so it is stored as the absence of the field.
+    if (setting === "auto") delete next.language;
+    else next.language = setting;
   }
   if (input.discard !== undefined) {
     if (input.discard !== true) throw new Error("invalid discard request");
@@ -580,8 +601,8 @@ export function applyPanelInput(config: CanvasConfig, input: PanelInput, home: s
 export function importWallpaperFile(source: string, home: string): string {
   const extension = extname(source).toLowerCase();
   if (!WALLPAPER_EXTENSIONS.includes(extension))
-    throw new Error(`不支持的壁纸格式 "${extension || basename(source)}"，支持 ${WALLPAPER_EXTENSIONS.join(" / ")}`);
-  if (!existsSync(source) || !statSync(source).isFile()) throw new Error(`所选文件不可用: ${basename(source)}`);
+    throw new Error(t("panel.error.unsupportedWallpaper", { format: extension || basename(source), supported: WALLPAPER_EXTENSIONS.join(" / ") }));
+  if (!existsSync(source) || !statSync(source).isFile()) throw new Error(t("panel.error.fileUnavailable", { file: basename(source) }));
   return storeWallpaper(source, home);
 }
 

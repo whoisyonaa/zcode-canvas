@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadLook, readConfig, writeConfigAtomic, type CanvasConfig } from "../src/shared/look.ts";
+import { setLang } from "../src/shared/i18n.ts";
 import { desktopPetAvailability } from "../src/shared/pet.ts";
 import { CHANNEL_PANEL_APPLY, CHANNEL_PANEL_GET, CHANNEL_PANEL_PICK_WALLPAPER, CHANNEL_PANEL_PREVIEW, CHANNEL_PANEL_SAVE_THEME, CHANNEL_PANEL_SELECT_WALLPAPER } from "../src/shared/protocol.ts";
 import {
@@ -61,6 +62,64 @@ test("readPanelData lists built-in and user themes and reports the current wallp
   assert.equal(themed.wallpaper.fromTheme, true);
   writeConfigAtomic(home, {});
   assert.equal(readPanelData(home).wallpaper.fromTheme, false);
+});
+
+test("applyPanelInput stores or clears the language setting", () => {
+  const home = makeHome();
+  const before: CanvasConfig = { theme: "mine", accent: "#123456" };
+  const ru = applyPanelInput(before, { language: "ru" }, home);
+  assert.deepEqual(ru, { theme: "mine", accent: "#123456", language: "ru" });
+  assert.equal(applyPanelInput(ru, {}, home).language, "ru", "an absent field leaves the language alone");
+  const normalized = applyPanelInput(before, { language: " RU " }, home);
+  assert.equal(normalized.language, "ru", "case and surrounding spaces are normalized");
+  assert.equal(normalized.accent, "#123456");
+  for (const setting of ["auto", "en", "ru"]) {
+    const next = applyPanelInput(before, { language: setting }, home);
+    assert.equal(next.language ?? "auto", setting, setting);
+  }
+  const auto = applyPanelInput(ru, { language: "auto" }, home);
+  assert.equal("language" in auto, false, "auto is the default and removes the field");
+  assert.equal(auto.theme, "mine");
+  assert.equal(auto.accent, "#123456");
+  assert.deepEqual(applyPanelInput(ru, { language: "en" }, home), { theme: "mine", accent: "#123456", language: "en" });
+  for (const bad of ["fr", "automatic", "", 42, null, ["ru"], { lang: "ru" }]) {
+    assert.throws(() => applyPanelInput(before, { language: bad }, home), /invalid language request/, JSON.stringify(bad));
+  }
+});
+
+test("readPanelData reports the effective language and localized theme names and labels", () => {
+  const home = makeHome();
+  mkdirSync(join(home, "runtime", "themes", "endfield"), { recursive: true });
+  cpSync(fileURLToPath(new URL("../themes/endfield", import.meta.url)), join(home, "runtime", "themes", "endfield"), { recursive: true });
+
+  writeConfigAtomic(home, { theme: "endfield", language: "ru" });
+  const ru = readPanelData(home);
+  assert.equal(ru.language, "ru");
+  assert.equal(ru.themes.find((theme) => theme.id === "endfield")?.name, "Endfield Industries · Долинный жёлтый");
+  assert.equal(ru.themes.find((theme) => theme.id === "mine")?.name, "Mine", "a theme without nameRu keeps its base name");
+  assert.equal(ru.labels["Comfortable"], "Комфортный");
+  assert.equal(ru.labels["Warm Industrial Gray"], "Тёплый индустриальный серый");
+  assert.equal(ru.labels["Official Neutral"], "Официальный нейтральный");
+  assert.equal(ru.labels["English"], "Английский");
+  assert.equal(ru.labels["中文"], "Китайский");
+
+  writeConfigAtomic(home, { theme: "endfield", language: "en" });
+  const en = readPanelData(home);
+  assert.equal(en.language, "en");
+  assert.equal(en.themes.find((theme) => theme.id === "endfield")?.name, "Endfield Industries · Valley Yellow");
+  assert.equal(en.labels["Comfortable"], "Comfortable");
+  assert.equal(en.labels["Warm Industrial Gray"], "Warm Industrial Gray");
+  assert.equal(en.labels["Official Neutral"], "Official Neutral");
+  assert.equal(en.labels["English"], "English");
+  assert.equal(en.labels["中文"], "中文");
+
+  // "auto" (or an absent setting) follows the system locale rather than a stored choice.
+  writeConfigAtomic(home, { theme: "endfield", language: "auto" });
+  const auto = readPanelData(home);
+  assert.ok(auto.language === "en" || auto.language === "ru");
+  assert.equal(auto.labels["Comfortable"], auto.language === "ru" ? "Комфортный" : "Comfortable");
+  writeConfigAtomic(home, { theme: "endfield" });
+  assert.equal(readPanelData(home).language, auto.language, "an absent setting also follows the system locale");
 });
 
 test("the library lists only usable stored images and marks GIFs as animated", (t: TestContext) => {
@@ -436,16 +495,25 @@ test("wallpaperDisplayName hides the content tag, old names pass through", () =>
 test("importWallpaperFile rejects non-image formats", () => {
   const home = makeHome();
   mkdirSync(join(home, "picker"), { recursive: true });
-  for (const name of ["a.txt", "b.exe", "c.mp4", "d.pkg", "e.scene", "f.webm", "noext"]) {
-    writeFileSync(join(home, "picker", name), "x");
-    assert.throws(() => importWallpaperFile(join(home, "picker", name), home), { message: /不支持的壁纸格式/ }, name);
+  setLang("en");
+  try {
+    for (const name of ["a.txt", "b.exe", "c.mp4", "d.pkg", "e.scene", "f.webm", "noext"]) {
+      writeFileSync(join(home, "picker", name), "x");
+      assert.throws(() => importWallpaperFile(join(home, "picker", name), home), { message: /Unsupported wallpaper format/ }, name);
+    }
+    writeFileSync(join(home, "picker", "UPPER.PNG"), "x");
+    assert.ok(importWallpaperFile(join(home, "picker", "UPPER.PNG"), home).endsWith(`UPPER-${tag("x")}.png`));
+    // A picked gif is stored like any other image; Chromium plays its animation in the background.
+    writeFileSync(join(home, "picker", "loop.gif"), "gif");
+    assert.ok(importWallpaperFile(join(home, "picker", "loop.gif"), home).endsWith(`loop-${tag("gif")}.gif`));
+    assert.throws(() => importWallpaperFile(join(home, "picker", "missing.png"), home), /unavailable/);
+    // The error follows the process-wide language used by `t()`.
+    setLang("ru");
+    assert.throws(() => importWallpaperFile(join(home, "picker", "a.txt"), home), { message: /Неподдерживаемый формат обоев/ });
+    assert.throws(() => importWallpaperFile(join(home, "picker", "missing.png"), home), /недоступен/);
+  } finally {
+    setLang("en");
   }
-  writeFileSync(join(home, "picker", "UPPER.PNG"), "x");
-  assert.ok(importWallpaperFile(join(home, "picker", "UPPER.PNG"), home).endsWith(`UPPER-${tag("x")}.png`));
-  // A picked gif is stored like any other image; Chromium plays its animation in the background.
-  writeFileSync(join(home, "picker", "loop.gif"), "gif");
-  assert.ok(importWallpaperFile(join(home, "picker", "loop.gif"), home).endsWith(`loop-${tag("gif")}.gif`));
-  assert.throws(() => importWallpaperFile(join(home, "picker", "missing.png"), home), /不可用/);
 });
 
 test("storedWallpaperPath rejects traversal and anything but a flat whitelisted name", () => {

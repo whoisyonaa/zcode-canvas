@@ -1,12 +1,13 @@
 // The speed readout in the pet's bubble (shared/pet-tps.ts): "≈ 48 tok/s" over a five-pip power
 // meter while the agent writes, its waves rippling faster the faster she goes; once the turn is over
 // the waves straighten into "= 48.3" and a seal is stamped on it; once her line about it is over,
-// the freed room shows how long first tokens took ("首字 2.3 s"). While the pointer rests on her the
-// last exact figure comes back as it was left, sealed "上轮". With no figure to show for certain it
-// only counts the conversations running ("在忙 · 2"). Owned DOM in the pet's closed Shadow DOM,
-// styled by pet-display.ts's sheet; text only ever goes through textContent.
+// the freed room shows how long first tokens took ("first token 2.3 s"). While the pointer rests on
+// her the last exact figure comes back as it was left, sealed "last". With no figure to show for
+// certain it only counts the conversations running ("busy · 2"). Owned DOM in the pet's closed
+// Shadow DOM, styled by pet-display.ts's sheet; text only ever goes through textContent.
+import { tIn, type Lang } from "../shared/i18n.ts";
 import type { PetTps, TpsPhase } from "../shared/pet-tps.ts";
-import { speedTier, speedWord, WARMUP_WORD } from "./pet-quotes.ts";
+import { speedTier, speedWord, warmupWord } from "./pet-quotes.ts";
 
 // Sizes are in --u, 1/1026 of the pet's box, like the bubble's. The sign's two strokes share one
 // path shape (C then S) in every state, so the browser can morph ≈ into = (CSS `d`).
@@ -96,8 +97,8 @@ ${top}{animation:glow 1.2s ease-in-out infinite}
 /** A stopwatch, for the wait before first tokens. */
 const stopwatch = `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11.5" r="6.8"/><path d="M10 11.5V8M8 2.6h4M15.3 5.6l1.2-1.2"/></svg>`;
 
-const markup = `<div class="busy"><span class="dots"><i></i><i></i><i></i></span><span class="count"></span></div><div class="row"><svg class="sign" viewBox="0 0 60 56"><path class="s1"/><path class="s2"/></svg><span class="num"></span><span class="dots"><i></i><i></i><i></i></span><span class="unit">tok/s</span>
-<span class="seal">实测</span><i class="spark k1">✦</i><i class="spark k2">✦</i><i class="spark k3">✦</i></div>
+const markup = `<div class="busy"><span class="dots"><i></i><i></i><i></i></span><span class="count"></span></div><div class="row"><svg class="sign" viewBox="0 0 60 56"><path class="s1"/><path class="s2"/></svg><span class="num"></span><span class="dots"><i></i><i></i><i></i></span><span class="unit"></span>
+<span class="seal"></span><i class="spark k1">✦</i><i class="spark k2">✦</i><i class="spark k3">✦</i></div>
 <div class="meter"><span class="pips"><i></i><i></i><i></i><i></i><i></i></span><span class="word"></span></div>
 <div class="extra" hidden>${stopwatch}<span class="waited"></span></div>`;
 
@@ -125,6 +126,7 @@ export function createReadout() {
   // Constant template; figures and words only ever go through textContent.
   element.innerHTML = markup;
   const num = element.querySelector(".num") as HTMLElement;
+  const unit = element.querySelector(".unit") as HTMLElement;
   const word = element.querySelector(".word") as HTMLElement;
   const busyCount = element.querySelector(".busy .count") as HTMLElement;
   const seal = element.querySelector(".seal") as HTMLElement;
@@ -155,7 +157,7 @@ export function createReadout() {
   }
 
   /** No figure, only how many conversations are running. */
-  function busy(count: number) {
+  function busy(count: number, lang: Lang = "en") {
     cancelAnimationFrame(frame);
     shown = null;
     element.hidden = false;
@@ -164,11 +166,11 @@ export function createReadout() {
     delete element.dataset.tier;
     const label = document.createElement("b");
     label.textContent = " · ";
-    busyCount.replaceChildren("在忙", label, String(count));
+    busyCount.replaceChildren(tIn(lang, "pet.readout.busy"), label, String(count));
   }
 
   /** `recall`: a figure shown again on request, as it was left: no count-up, no stamping. */
-  function show(reading: PetTps | null, recall = false) {
+  function show(reading: PetTps | null, recall = false, lang: Lang = "en") {
     if (!reading) {
       cancelAnimationFrame(frame);
       element.hidden = true;
@@ -176,7 +178,8 @@ export function createReadout() {
       return;
     }
     element.classList.toggle("recall", recall);
-    seal.textContent = recall ? "上轮" : "实测";
+    seal.textContent = tIn(lang, recall ? "pet.readout.seal.recall" : "pet.readout.seal.final");
+    unit.textContent = tIn(lang, "pet.readout.unit");
     const fresh = shown?.turn !== reading.turn;
     const { value, phase } = reading;
     element.hidden = false;
@@ -187,13 +190,13 @@ export function createReadout() {
     if (tier === null) delete element.dataset.tier;
     else element.dataset.tier = String(tier);
     element.dataset.level = String(tier === null ? 0 : Math.min(5, tier + 1));
-    word.textContent = tier === null ? WARMUP_WORD : speedWord(value!);
+    word.textContent = tier === null ? warmupWord(lang) : speedWord(value!, lang);
     // Shown by the stylesheet only on a final figure, once her line has made room.
     extra.hidden = reading.wait === undefined && !reading.buffered;
-    if (reading.buffered) waited.replaceChildren("含等待");
+    if (reading.buffered) waited.replaceChildren(tIn(lang, "pet.readout.waited.buffered"));
     else if (reading.wait !== undefined) {
       const label = document.createElement("b");
-      label.textContent = "首字 ";
+      label.textContent = tIn(lang, "pet.readout.firstToken");
       waited.replaceChildren(label, formatWait(reading.wait));
     }
     if (value !== null) {

@@ -1,8 +1,17 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
-  "name": "终末地工业 · 谷地黄",
-  "description": "终末地工业终端风格：奶油纸与墨黑、谷地黄信号色、官网微圆角、工业底纹与 ENDFIELD / INDUSTRIES 水印（改编自 dsh-theme-endfield-industries，MIT）",
+  "name": "Endfield Industries · Valley Yellow",
+  "description": "Endfield Industries terminal style: cream paper and ink black, Valley Yellow signal color, subtle official-site corner rounding, industrial textures and the ENDFIELD / INDUSTRIES watermark (adapted from dsh-theme-endfield-industries, MIT).",
+  "nameRu": "Endfield Industries · Долинный жёлтый",
+  "descriptionRu": "Стиль терминала Endfield Industries: кремовая бумага и чернильно-чёрный, сигнальный цвет Valley Yellow, слегка скруглённые углы как на официальном сайте, индустриальные текстуры и водяной знак ENDFIELD / INDUSTRIES (адаптировано из dsh-theme-endfield-industries, MIT).",
+  "labelsRu": {
+    "Comfortable": "Комфортный",
+    "Warm Industrial Gray": "Тёплый индустриальный серый",
+    "Official Neutral": "Официальный нейтральный",
+    "English": "Английский",
+    "中文": "Китайский"
+  },
   "author": "ZCode Canvas",
   "version": "2.0.0",
   "license": "MIT AND LicenseRef-Endfield-Artwork",
@@ -124,8 +133,8 @@
     }
   },
   "darkTiers": {
-    "舒适": {},
-    "微暖工业灰": {
+    "Comfortable": {},
+    "Warm Industrial Gray": {
       "background-win-alt": "#161615",
       "background-alt": "#161615",
       "sidebar": "#161615",
@@ -157,7 +166,7 @@
       "tooltip-foreground": "#e8e6df",
       "terminal-fg": "#e8e6df"
     },
-    "官网中性": {
+    "Official Neutral": {
       "background-win-alt": "#191919",
       "background-alt": "#191919",
       "sidebar": "#191919",
@@ -190,7 +199,7 @@
       "terminal-fg": "#e4e4df"
     }
   },
-  "darkTier": "舒适",
+  "darkTier": "Comfortable",
   "vars": {
     "--radius-xs": "0.125rem",
     "--radius-sm": "0.25rem",
@@ -227,10 +236,10 @@
       "enabled": true,
       "wordmark": "watermark-wordmark.svg",
       "emblems": {
-        "英文": "emblem-en.svg",
+        "English": "emblem-en.svg",
         "中文": "emblem-zh.svg"
       },
-      "emblem": "英文",
+      "emblem": "English",
       "style": "hatch"
     },
     "mark": {

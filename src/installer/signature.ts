@@ -34,6 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { t } from "../shared/i18n.ts";
 
 export type MacSignature = "developer-id" | "adhoc" | "unknown";
 
@@ -62,7 +63,7 @@ const describeBundle: NonNullable<SignatureDependencies["details"]> = (path) => 
 const verifyBundle: NonNullable<SignatureDependencies["verification"]> = (path) => {
   const result = codesign(["--verify", "--deep", "--strict", path]);
   if (result.status === 0) return null;
-  return result.output.trim().split("\n").slice(-2).join(" ") || `codesign exited with status ${result.status}`;
+  return result.output.trim().split("\n").slice(-2).join(" ") || t("installer.signature.codesignExited", { status: String(result.status) });
 };
 
 const readIdentity: NonNullable<SignatureDependencies["identity"]> = (bundle) => {
@@ -248,7 +249,7 @@ export interface KeptSignature {
 export function keepSignature(home: string, bundle: string, canvasVersion: string, deps: SignatureDependencies = {}): KeptSignature {
   if (macSignature(bundle, deps.details) !== "developer-id") return { result: "not-official", bytes: 0 };
   const identity = (deps.identity ?? readIdentity)(bundle);
-  if (!identity) throw new Error(`读不出 ${bundle} 的 Info.plist，无法保留它的官方签名。没有改动 ZCode。`);
+  if (!identity) throw new Error(t("installer.signature.infoPlistUnreadable", { bundle }));
   const dir = signatureBackupDir(home, bundle);
   const manifest = readManifest(dir);
   if (manifest && sameIdentity(identity, manifest.identity) && copiesPresent(dir, manifest))
@@ -257,14 +258,14 @@ export function keepSignature(home: string, bundle: string, canvasVersion: strin
   rmSync(staging, { recursive: true, force: true });
   try {
     const files = signedBundleFiles(bundle);
-    if (files.length === 0) throw new Error("里面找不到带签名的文件");
+    if (files.length === 0) throw new Error(t("installer.signature.noSignedFiles"));
     const entries = files.map((path) => {
       const source = join(bundle, path);
       const target = join(staging, "files", path);
       mkdirSync(dirname(target), { recursive: true });
       copyFileSync(source, target, fsConstants.COPYFILE_FICLONE);
       const sha256 = sha256File(target);
-      if (sha256 !== sha256File(source)) throw new Error(`备份 ${path} 时内容对不上`);
+      if (sha256 !== sha256File(source)) throw new Error(t("installer.signature.backupMismatch", { path }));
       const stat = statSync(source);
       return { path, sha256, size: stat.size, mode: stat.mode & 0o777 };
     });
@@ -279,9 +280,7 @@ export function keepSignature(home: string, bundle: string, canvasVersion: strin
     return { result: "saved", bytes: entries.reduce((sum, file) => sum + file.size, 0) };
   } catch (error) {
     rmSync(staging, { recursive: true, force: true });
-    throw new Error(
-      `无法保留 ${bundle} 的官方签名，而打补丁会把它覆盖掉（备份需要约 200 MB）: ${describe(error)}\n  没有改动 ZCode。`,
-    );
+    throw new Error(t("installer.signature.keepFailed", { bundle, error: describe(error) }));
   }
 }
 
@@ -353,8 +352,8 @@ export function restoreSignature(
       result: "failed",
       detail:
         problem === null
-          ? `${detail}；ZCode 保持 ad-hoc 签名。`
-          : `${detail}；而且没能回到 ad-hoc 签名: ${problem}。ZCode 可能打不开，请手动执行: codesign --force --deep --sign - "${bundle}"`,
+          ? t("installer.signature.failedKept", { detail })
+          : t("installer.signature.failedResign", { detail, problem, bundle }),
     };
   };
   try {
@@ -362,11 +361,11 @@ export function restoreSignature(
     for (const file of manifest.files) {
       const copy = join(dir, "files", file.path);
       if (sizeOf(copy) !== file.size || sha256File(copy) !== file.sha256)
-        return { result: "unusable", detail: `备份里的 ${file.path} 已损坏` };
+        return { result: "unusable", detail: t("installer.signature.corruptBackup", { path: file.path }) };
       const target = join(bundle, file.path);
       if (sizeOf(target) !== file.size || sha256File(target) !== file.sha256) changed.push(file);
     }
-    if (changed.length === 0) return { result: "failed", detail: "每个文件都已是官方版本，签名却不是官方的" };
+    if (changed.length === 0) return { result: "failed", detail: t("installer.signature.allOfficialNotSigned") };
     writeFileSync(running, `${new Date().toISOString()}\n`);
     for (const file of changed) {
       const target = join(bundle, file.path);
@@ -389,7 +388,7 @@ export function restoreSignature(
     for (const file of changed) renameSync(`${join(bundle, file.path)}${NEXT}`, join(bundle, file.path));
     const problem = (deps.verification ?? verifyBundle)(bundle);
     if (problem !== null) throw new Error(problem);
-    if (macSignature(bundle, details) !== "developer-id") throw new Error("放回之后签名仍不是官方的");
+    if (macSignature(bundle, details) !== "developer-id") throw new Error(t("installer.signature.stillNotOfficial"));
   } catch (error) {
     return failed(describe(error));
   }

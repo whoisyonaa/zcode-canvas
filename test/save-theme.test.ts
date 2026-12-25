@@ -4,11 +4,15 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setLang } from "../src/shared/i18n.ts";
 import { fileURLToPath } from "node:url";
 import { themeSchemaProblems } from "../src/cli/schema.ts";
 import { buildCss } from "../src/shared/css.ts";
 import { listThemes, loadLook, readConfig, resolveLook, writeConfigAtomic, type CanvasConfig, type ThemeEntry } from "../src/shared/look.ts";
 import { flattenLook, saveLookAsTheme, writeTheme } from "../src/shared/save-theme.ts";
+
+// English default messages are asserted below; keep the process-wide language pinned.
+setLang("en");
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const packagedThemes = join(packageRoot, "themes");
@@ -150,7 +154,7 @@ test("a missing file fails the save without leaving a theme behind or touching t
   const home = makeHome();
   const config: CanvasConfig = { theme: null, wallpaper: { image: "imports/wallpaper/gone.png" } };
   writeConfigAtomic(home, config);
-  assert.throws(() => saveLookAsTheme(home, "Broken"), /找不到/);
+  assert.throws(() => saveLookAsTheme(home, "Broken"), /theme file not found/);
   assert.equal(existsSync(join(home, "themes", "broken")), false);
   assert.deepEqual(readdirSync(home).filter((name) => name.startsWith(".theme-")), []);
   assert.deepEqual(readConfig(home), { enabled: true, ...config });

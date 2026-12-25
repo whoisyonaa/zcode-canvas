@@ -1,8 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
-  "name": "护眼",
-  "description": "偏暖低亮底色 + 高对比正文，减少大面积发光（配色改编自 zcode-eye-care，MIT）",
+  "name": "Eye Care",
+  "description": "Warm, low-brightness background with high-contrast body text that reduces large areas of glow (palette adapted from zcode-eye-care, MIT).",
+  "nameRu": "Защита зрения",
+  "descriptionRu": "Тёплый фон пониженной яркости и высококонтрастный основной текст, меньше крупных светящихся областей (палитра адаптирована из zcode-eye-care, MIT).",
   "author": "ZCode Canvas",
   "version": "1.0.0",
   "license": "MIT",

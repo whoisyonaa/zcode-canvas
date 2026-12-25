@@ -4,8 +4,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFi
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setLang } from "../src/shared/i18n.ts";
 import { readConfig } from "../src/shared/look.ts";
 import { importWallpaper } from "../src/cli/wallpaper.ts";
+
+// English default messages are asserted below; keep the process-wide language pinned.
+setLang("en");
 
 test("imports image projects and preserves existing config", () => {
   const root = mkdtempSync(join(tmpdir(), "we-import-"));
@@ -62,7 +66,7 @@ test("requires explicit preview for scene/video/web; accepts gif, rejects non-im
   assert.match(importWallpaper(project, join(root, "home")).destination, /anim-[0-9a-f]{12}\.gif$/);
   writeFileSync(join(project, "project.json"), JSON.stringify({ type: "image", file: "clip.mp4" }));
   writeFileSync(join(project, "clip.mp4"), "mp4");
-  assert.throws(() => importWallpaper(project, join(root, "home")), /图片格式/);
+  assert.throws(() => importWallpaper(project, join(root, "home")), /not a supported image format/);
 });
 
 test("rejects traversal and unsupported project types", () => {
@@ -70,7 +74,7 @@ test("rejects traversal and unsupported project types", () => {
   const project = join(root, "project");
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, "project.json"), JSON.stringify({ type: "video", preview: "../outside.png" }));
-  assert.throws(() => importWallpaper(project, join(root, "home"), true), /项目目录内/);
+  assert.throws(() => importWallpaper(project, join(root, "home"), true), /must be relative to the project directory/);
   writeFileSync(join(project, "project.json"), JSON.stringify({ type: "web", preview: "x.png" }));
   writeFileSync(join(project, "x.png"), "x");
   assert.doesNotThrow(() => importWallpaper(project, join(root, "home"), true));

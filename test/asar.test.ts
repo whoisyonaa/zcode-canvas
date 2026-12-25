@@ -17,7 +17,11 @@ import {
   writeRestored,
   type PatchState,
 } from "../src/installer/asar.ts";
+import { setLang } from "../src/shared/i18n.ts";
 import { makeArchive } from "./make-archive.ts";
+
+// English default messages are asserted below; keep the process-wide language pinned.
+setLang("en");
 
 test("patch points main at the bootstrap and keeps original files readable", () => {
   const dir = mkdtempSync(join(tmpdir(), "zc-asar-"));

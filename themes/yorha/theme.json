@@ -1,8 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
-  "name": "尼尔 · 寄叶",
-  "description": "NieR:Automata 系统设置界面风格：暗角沙色纸、细网格、45° 构造线与点阵分隔带，寄叶徽标水印，全直角无阴影；启动画面为游戏开机画面（非官方同人作品，徽标版权归 SQUARE ENIX，见 NOTICE.md）",
+  "name": "NieR · YoRHa",
+  "description": "NieR:Automata system-settings style: sand-colored paper with a vignette, fine grid, 45° construction lines and dot-matrix divider bands, YoRHa emblem watermark, square corners throughout with no shadows; the splash screen recreates the game's boot screen (unofficial fan work; the emblem is the property of SQUARE ENIX, see NOTICE.md).",
+  "nameRu": "NieR · Йорха",
+  "descriptionRu": "Стиль экрана системных настроек NieR:Automata: песочная бумага с виньеткой, тонкая сетка, конструкционные линии под 45° и точечные разделительные полосы, водяной знак в виде эмблемы YoRHa, прямые углы без теней; экран запуска воспроизводит загрузочный экран игры (неофициальная фанатская работа, права на эмблему принадлежат SQUARE ENIX, см. NOTICE.md).",
   "author": "ZCode Canvas",
   "version": "0.1.0",
   "license": "MIT AND LicenseRef-YoRHa-Emblem",

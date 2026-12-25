@@ -1,8 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
-  "name": "终末地 · 武陵青",
-  "description": "终末地官网风格的武陵青版本：青色信号色、等高线地形壁纸、全直角；暗色墨黑底，亮色奶油纸底（改编自 dsh-theme-endfield，MIT）",
+  "name": "Endfield · Wuling Teal",
+  "description": "The Wuling Teal version of the Endfield official-site style: teal signal color, contour-line terrain wallpaper, square corners throughout; ink-black background in dark mode, cream-paper background in light mode (adapted from dsh-theme-endfield, MIT).",
+  "nameRu": "Endfield · Улинская бирюза",
+  "descriptionRu": "Бирюзовая версия стиля официального сайта Endfield: бирюзовый сигнальный цвет, обои с топографическими контурами рельефа, прямые углы; чернильно-чёрный фон в тёмном режиме, кремовая бумага в светлом (адаптировано из dsh-theme-endfield, MIT).",
   "author": "ZCode Canvas",
   "version": "1.0.0",
   "license": "MIT",

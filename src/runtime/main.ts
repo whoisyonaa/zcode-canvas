@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, renameSync, statSync, unlinkSync } from "no
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildCss, type CssResult } from "../shared/css.ts";
+import { resolveLang, setLang, t, type Lang } from "../shared/i18n.ts";
 import { canvasHome, loadLook, paths, readConfig, type Material } from "../shared/look.ts";
 import { desktopPetAvailability, resolvePet, type PetAssets, type ResolvedPet } from "../shared/pet.ts";
 import { CHANNEL_CSS, CHANNEL_GET, CHANNEL_PANEL_OPEN, CHANNEL_PANEL_CHANGED, CHANNEL_PANEL_LOG, CHANNEL_PET, CHANNEL_PET_GET, encodeState, ZCODE_SET_SHORTCUT_RECORDING, ZCODE_SHOW_TASK_NOTIFICATION, ZCODE_SYNC_ACTIVE_TASK_SESSION } from "../shared/protocol.ts";
@@ -19,7 +20,8 @@ import { watchHome, debounced } from "./watch.ts";
 
 const PANEL_ACCELERATOR = "CommandOrControl+Alt+Shift+O";
 const MENU_LABEL = "ZCode Canvas";
-const TRAY_ITEM_LABEL = "ZCode Canvas 外观中心";
+const CANVAS_MENU_ID = "zcode-canvas";
+const TRAY_ITEM_ID = "zcode-canvas-panel";
 const OFFICIAL_MATERIAL: Material = "acrylic";
 
 const home = canvasHome();
@@ -37,6 +39,8 @@ function log(message: string) {
 interface State extends Pick<CssResult, "css" | "rail"> {
   material: Material;
   pet: ResolvedPet;
+  /** Effective UI language, also set process-wide for `t()` (menus, tray, dialogs). */
+  language: Lang;
 }
 
 const desktopAvailability = desktopPetAvailability(process.platform, process.env);
@@ -44,12 +48,14 @@ const desktopAvailability = desktopPetAvailability(process.platform, process.env
 function compute(previous: State): State {
   try {
     const config = readConfig(home);
+    const language = resolveLang(config.language);
+    setLang(language);
     const pet = resolvePet(config.pet, config.enabled !== false, desktopAvailability !== "unavailable");
     const { look, warnings } = loadLook(home);
-    if (!look) return { css: "", material: OFFICIAL_MATERIAL, pet };
+    if (!look) return { css: "", material: OFFICIAL_MATERIAL, pet, language };
     const result = buildCss(look);
     for (const warning of [...warnings, ...result.warnings]) log(`warn: ${warning}`);
-    return { css: result.css, rail: result.rail, material: look.glass.material, pet };
+    return { css: result.css, rail: result.rail, material: look.glass.material, pet, language };
   } catch (error) {
     // A half-written config.json during editing is normal; keep showing the last good look.
     log(`config error, keeping previous look: ${String(error)}`);
@@ -57,7 +63,8 @@ function compute(previous: State): State {
   }
 }
 
-let state = compute({ css: "", material: OFFICIAL_MATERIAL, pet: resolvePet(undefined) });
+let state = compute({ css: "", material: OFFICIAL_MATERIAL, pet: resolvePet(undefined), language: resolveLang(undefined) });
+setLang(state.language);
 const renderers = new Set<WebContents>();
 
 /** The pet's bundled assets, deployed next to this file by `zcode-canvas apply`. */
@@ -94,6 +101,7 @@ const pet = createPetService({
   logDir: zcodeLogDir(),
   usage: createUsageReader(zcodeUsageDb()),
   log,
+  lang: () => state.language,
   pages: petPages,
   send(page, payload) {
     const contents = page === DESKTOP_PAGE ? desktop?.contents() : [...renderers].find((each) => String(each.id) === page);
@@ -193,15 +201,16 @@ const lastFocused = new Map<number, number>();
 
 function canvasMenuItem(): MenuItem {
   return new MenuItem({
+    id: CANVAS_MENU_ID,
     label: MENU_LABEL,
     // Off while ZCode records shortcuts: the recorder must see the combination, not the menu.
-    submenu: [{ label: "打开外观中心", accelerator: shortcutRecordingActive ? undefined : PANEL_ACCELERATOR, click: openPanel }],
+    submenu: [{ label: t("panel.main.open"), accelerator: shortcutRecordingActive ? undefined : PANEL_ACCELERATOR, click: openPanel }],
   });
 }
 
 function injectMenu() {
   const menu = Menu.getApplicationMenu();
-  if (!menu || menu.items.some((item) => item.label === MENU_LABEL)) return;
+  if (!menu || menu.items.some((item) => item.id === CANVAS_MENU_ID || item.label === MENU_LABEL)) return;
   menu.append(canvasMenuItem());
   Menu.setApplicationMenu(menu);
 }
@@ -217,7 +226,7 @@ function wrapApplicationMenu() {
   const setApplicationMenu = Menu.setApplicationMenu.bind(Menu);
   Menu.setApplicationMenu = (menu: Menu | null) => {
     try {
-      if (menu && !menu.items.some((item) => item.label === MENU_LABEL)) menu.append(canvasMenuItem());
+      if (menu && !menu.items.some((item) => item.id === CANVAS_MENU_ID || item.label === MENU_LABEL)) menu.append(canvasMenuItem());
     } catch (error) {
       log(`menu injection failed: ${String(error)}`);
     }
@@ -236,9 +245,9 @@ function wrapTrayMenu() {
   const setContextMenu = trayPrototype.setContextMenu;
   trayPrototype.setContextMenu = function (this: Tray, menu: Menu | null) {
     try {
-      if (menu && !menu.items.some((item) => item.label === TRAY_ITEM_LABEL)) {
+      if (menu && !menu.items.some((item) => item.id === TRAY_ITEM_ID)) {
         menu.append(new MenuItem({ type: "separator" }));
-        menu.append(new MenuItem({ label: TRAY_ITEM_LABEL, click: () => openPanel() }));
+        menu.append(new MenuItem({ id: TRAY_ITEM_ID, label: t("panel.main.tray"), click: () => openPanel() }));
       }
     } catch (error) {
       log(`tray menu injection failed: ${String(error)}`);
@@ -293,9 +302,9 @@ function senderIsMainWindow(event: IpcMainEvent): boolean {
 /** The only way a wallpaper enters the config: a file chosen in the native dialog. */
 async function pickWallpaperFile(): Promise<string | null> {
   const options: OpenDialogOptions = {
-    title: "选择壁纸图片",
+    title: t("panel.main.dialog.title"),
     properties: ["openFile"],
-    filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "avif", "svg", "gif"] }],
+    filters: [{ name: t("panel.main.dialog.images"), extensions: ["png", "jpg", "jpeg", "webp", "avif", "svg", "gif"] }],
   };
   const owner = BrowserWindow.getFocusedWindow() ?? undefined;
   const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { BOOT_PATH, inspect, isPatchCurrent, readArchive, readFile, recordHashIsSound, writePatched, writeRestored, type PatchState } from "./asar.ts";
 import { assertAsarIntegrityDisabled } from "./integrity.ts";
+import { t } from "../shared/i18n.ts";
 
 export interface Installation {
   dir: string;
@@ -84,22 +85,19 @@ function candidatesFor(platform: NodeJS.Platform): string[] {
 function notFoundMessage(): string {
   if (process.platform === "linux") {
     const appImage = findAppImage();
-    return (
-      "Could not find a ZCode rpm/deb/pacman installation (looked at /opt/ZCode and the `zcode` executable on PATH)." +
-      (appImage ? ` AppImage installs are read-only and not supported (${appImage}); on Fedora install the .rpm package instead.` : "") +
-      " Pass --zcode <install dir> to override."
-    );
+    return t("installer.zcode.notFound.linux", {
+      appImage: appImage ? t("installer.zcode.notFound.appImage", { path: appImage }) : "",
+    });
   }
-  if (process.platform === "darwin")
-    return "Could not find ZCode.app (looked at /Applications and ~/Applications). Pass --zcode <ZCode.app or its parent dir>.";
-  return "Could not find ZCode. Pass --zcode <install dir>.";
+  if (process.platform === "darwin") return t("installer.zcode.notFound.mac");
+  return t("installer.zcode.notFound.other");
 }
 
 /** Candidates in order: explicit flag, env overrides, the running ZCode (Windows: it exports its own dir), defaults. */
 export function locateZCode(explicit?: string): Installation {
   const found = installationAt(explicit) ?? (!explicit ? candidatesFor(process.platform).map((dir) => installationAt(dir)).find(Boolean) ?? null : null);
-  if (!found) throw new Error(explicit ? `No ZCode installation at ${explicit}` : notFoundMessage());
-  if (isAppImageInstall(found)) throw new Error(`AppImage installs are read-only and cannot be patched (${found.dir}); on Fedora install the .rpm package instead.`);
+  if (!found) throw new Error(explicit ? t("installer.zcode.notFound.explicit", { dir: explicit }) : notFoundMessage());
+  if (isAppImageInstall(found)) throw new Error(t("installer.zcode.appImageReadOnly", { dir: found.dir }));
   return found;
 }
 
@@ -252,7 +250,7 @@ export function restoreOwnership(home: string, log: (message: string) => void = 
   try {
     chownTree(home, owner.uid, owner.gid);
   } catch (error) {
-    log(`! 无法把 ${home} 归还给当前用户: ${String(error)}\n  请手动执行: sudo chown -R $(whoami): "${home}"`);
+    log(t("installer.zcode.restoreOwnershipFailed", { home, error: String(error) }));
   }
 }
 
@@ -308,10 +306,7 @@ interface PendingRecord {
  *  place, yet the command must not report success, because ZCode may refuse to start. */
 export class ResignError extends Error {
   constructor(install: Installation, detail: string) {
-    super(
-      `app.asar 已替换，但重新签名失败 — ZCode 可能拒绝启动。\n` +
-        `  请手动执行: codesign --force --deep --sign - "${install.dir}"\n${detail}`,
-    );
+    super(t("installer.zcode.resignFailed", { dir: install.dir, detail }));
     this.name = "ResignError";
   }
 }
@@ -366,7 +361,7 @@ export const adHocResign: Resigner = (install: Installation): string | null => {
   const result = spawnSync("codesign", ["--force", "--deep", "--sign", "-", install.dir], { encoding: "utf8" });
   if (result.status !== 0) return lastLines(result.stderr);
   const verify = spawnSync("codesign", ["--verify", "--deep", "--strict", install.dir], { encoding: "utf8" });
-  if (verify.status !== 0) return `signature does not verify after re-sign: ${lastLines(verify.stderr)}`;
+  if (verify.status !== 0) return t("installer.zcode.resignVerifyFailed", { detail: lastLines(verify.stderr) });
   // Best effort: xattr exits nonzero when the attribute is absent, which is the common case.
   spawnSync("xattr", ["-d", "com.apple.quarantine", install.dir], { stdio: "ignore" });
   return null;
@@ -411,7 +406,7 @@ export async function runPendingSwap(installDir: string, id: string) {
         const currentExecutable = executableIdentity(install.exe);
         if (checkedExecutable !== currentExecutable) {
           assertAsarIntegrityDisabled(install);
-          if (executableIdentity(install.exe) !== currentExecutable) throw new Error("ZCode changed during the integrity check");
+          if (executableIdentity(install.exe) !== currentExecutable) throw new Error(t("installer.zcode.changedDuringIntegrity"));
           checkedExecutable = currentExecutable;
         }
       }
@@ -454,7 +449,7 @@ export function cancelPendingSwap(install: Installation) {
 
 function verifyPatched(file: string, expectPatched: boolean) {
   const state = inspect(readArchive(file));
-  if (state.patched !== expectPatched) throw new Error(`verification failed for ${file}`);
+  if (state.patched !== expectPatched) throw new Error(t("installer.zcode.verificationFailed", { file }));
 }
 
 interface ApplyOptions {

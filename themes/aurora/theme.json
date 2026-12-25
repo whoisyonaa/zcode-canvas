@@ -1,8 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
-  "name": "极光",
-  "description": "深蓝夜空与极光渐变壁纸，青色强调",
+  "name": "Aurora",
+  "description": "Deep-blue night sky and aurora gradient wallpaper, teal accent.",
+  "nameRu": "Полярное сияние",
+  "descriptionRu": "Обои с тёмно-синим ночным небом и градиентом полярного сияния, бирюзовый акцент.",
   "author": "ZCode Canvas",
   "version": "1.0.0",
   "license": "MIT",

@@ -6,13 +6,17 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setLang } from "../src/shared/i18n.ts";
 import { fileURLToPath } from "node:url";
 import { buildCss, isSafeCssValue } from "../src/shared/css.ts";
 import { decorIsEmpty, mergeDecor, resolveDecor, type DecorSpec } from "../src/shared/decor.ts";
-import { LOOK_KEYS, listThemes, readConfig, resolveLook, writeConfigAtomic, type CanvasConfig } from "../src/shared/look.ts";
+import { LOOK_KEYS, listThemes, readConfig, resolveLook, themeDescription, themeLabel, themeName, writeConfigAtomic, type CanvasConfig } from "../src/shared/look.ts";
 import { contrastRatio } from "../src/shared/palette.ts";
 import { applyPanelInput, readPanelData } from "../src/runtime/panel.ts";
 import { saveLookAsTheme } from "../src/shared/save-theme.ts";
+
+// English default messages are asserted below; keep the process-wide language pinned.
+setLang("en");
 
 /** Where ZCode puts each part a decoration attaches to, already escaped for a RegExp. */
 const FRAME = "section\\[data-workspace-conversation-frame\\]";
@@ -177,7 +181,7 @@ test("saving checks even an unselected emblem and never copies an invalid refere
   assert.match(look.decor.warnings.join("\n"), /decor\.watermark\.emblems\.other\.light/);
   writeConfigAtomic(home, { theme: "ef" });
   const before = readConfig(home);
-  assert.throws(() => saveLookAsTheme(home, "Broken"), /装饰图片/);
+  assert.throws(() => saveLookAsTheme(home, "Broken"), /could not find the decor image/);
   assert.equal(existsSync(join(home, "themes", "broken")), false);
   assert.deepEqual(readConfig(home), before);
   writeConfigAtomic(home, { theme: "ef", decor: { watermark: null } });
@@ -563,11 +567,28 @@ test("the built-in endfield theme ships the industries set, readable in every da
   assert.equal(look.decor.texture?.sidebar, false, "the sidebar is clean by default, as the theme's owner asked");
   assert.equal(look.decor.watermark?.enabled, true);
   assert.equal(look.decor.watermark?.style, "hatch", "the big letters are drawn in fine hatching");
-  assert.deepEqual(look.decor.watermark?.emblems, ["英文", "中文"]);
+  assert.deepEqual(look.decor.watermark?.emblems, ["English", "中文"]);
+  assert.equal(look.decor.watermark?.emblemName, "English");
   assert.equal(look.decor.buttons?.motion, true);
   assert.ok(existsSync(look.decor.mark?.image.dark ?? ""));
-  assert.deepEqual(look.darkTiers, ["舒适", "微暖工业灰", "官网中性"]);
-  assert.equal(look.darkTier, "舒适");
+  assert.deepEqual(look.darkTiers, ["Comfortable", "Warm Industrial Gray", "Official Neutral"]);
+  assert.equal(look.darkTier, "Comfortable");
+  // English and Russian metadata ship together; Russian labels cover every name the theme defines.
+  assert.equal(themeName(entry.manifest, "en"), "Endfield Industries · Valley Yellow");
+  assert.equal(themeName(entry.manifest, "ru"), "Endfield Industries · Долинный жёлтый");
+  assert.match(themeDescription(entry.manifest, "en") ?? "", /Endfield Industries terminal style/);
+  assert.match(themeDescription(entry.manifest, "ru") ?? "", /Стиль терминала Endfield Industries/);
+  assert.deepEqual(
+    Object.fromEntries(look.darkTiers.map((name) => [name, themeLabel(entry.manifest.labelsRu, name, "ru")])),
+    {
+      Comfortable: "Комфортный",
+      "Warm Industrial Gray": "Тёплый индустриальный серый",
+      "Official Neutral": "Официальный нейтральный",
+    },
+  );
+  assert.equal(themeLabel(entry.manifest.labelsRu, "Comfortable", "en"), "Comfortable");
+  assert.equal(themeLabel(entry.manifest.labelsRu, "English", "ru"), "Английский");
+  assert.equal(themeLabel(entry.manifest.labelsRu, "中文", "ru"), "Китайский");
   assert.equal(look.wallpaper.dark, null, "textured paper, not a landscape");
   for (const tier of [null, ...look.darkTiers]) {
     const colors = resolveLook({ theme: "endfield", darkTier: tier }, entry, home).colors;

@@ -16,7 +16,7 @@
 //
 // A figure is only ever shown where it cannot be taken for another conversation's: the open one's,
 // or, while ZCode has not said which that is, the only one running. Otherwise the pet just says how
-// many are running ("在忙 · 2").
+// many are running ("busy · 2").
 
 /** One model request, as `model_usage` records it. Times are epoch ms. */
 export interface UsageRow {
@@ -68,7 +68,7 @@ export interface TpsViewer {
 export interface TpsView {
   /** The figure in the bubble; null when there is none to show for certain. */
   reading: PetTps | null;
-  /** With no figure shown: how many main conversations are running ("在忙 · 2"), else 0. */
+  /** With no figure shown: how many main conversations are running ("busy · 2"), else 0. */
   busy: number;
   /**
    * The open conversation's latest exact figure, from turns finished since the pet started, shown

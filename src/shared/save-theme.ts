@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { extname, isAbsolute, join, relative } from "node:path";
 import { ACCENT_TOKENS, contrastForeground } from "./css.ts";
 import { mapDecorFiles } from "./decor.ts";
+import { t } from "./i18n.ts";
 import {
   FORMAT_VERSION,
   listThemes,
@@ -84,7 +85,7 @@ export function flattenLook(config: CanvasConfig, theme: ThemeEntry | null, home
 /** Validated display name for a saved theme. */
 function themeName(raw: unknown): string {
   const name = typeof raw === "string" ? raw.trim() : "";
-  if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error("invalid theme name");
+  if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error(t("shared.theme.invalidName"));
   return name;
 }
 
@@ -103,9 +104,9 @@ function themeId(name: string, taken: (id: string) => boolean): string {
  * theme.json as theme.json.bak.
  */
 export function writeTheme(home: string, id: string, meta: ThemeMeta, look: LookSpec, replace: boolean): void {
-  if (!/^[\w-]+$/.test(id)) throw new Error(`invalid theme id ${JSON.stringify(id)}`);
+  if (!/^[\w-]+$/.test(id)) throw new Error(t("shared.theme.invalidId", { id: JSON.stringify(id) }));
   const dir = join(paths.userThemes(home), id);
-  if (!replace && existsSync(dir)) throw new Error(`主题目录已存在: ${dir}`);
+  if (!replace && existsSync(dir)) throw new Error(t("shared.theme.dirExists", { dir }));
   const staging = replace ? dir : join(home, `.theme-${id}-${process.pid}`);
   if (!replace) rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true });
@@ -114,7 +115,7 @@ export function writeTheme(home: string, id: string, meta: ThemeMeta, look: Look
       if (!file) return file;
       const inside = relative(dir, file);
       if (replace && inside && !inside.startsWith("..") && !isAbsolute(inside)) return inside.replace(/\\/g, "/");
-      if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`找不到主题用到的文件: ${file}`);
+      if (!existsSync(file) || !statSync(file).isFile()) throw new Error(t("shared.theme.fileMissing", { file }));
       const name = `${stem}-${createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12)}${extname(file).toLowerCase()}`;
       if (!existsSync(join(staging, name))) copyFileSync(file, join(staging, name));
       return name;
@@ -131,7 +132,7 @@ export function writeTheme(home: string, id: string, meta: ThemeMeta, look: Look
     if (look.startup?.logo) manifest.startup = { ...look.startup, logo: place(look.startup.logo, "logo") };
     if (look.decor) {
       manifest.decor = mapDecorFiles(look.decor, (file, stem) => {
-        if (!file) throw new Error(`找不到主题用到的装饰图片，或图片路径不合法: ${stem}`);
+        if (!file) throw new Error(t("shared.theme.decorImageMissing", { stem }));
         return place(file, stem)!;
       });
     }
@@ -161,7 +162,7 @@ export function saveLookAsTheme(home: string, name?: unknown, extraBuiltinDirs: 
   let id: string;
   let meta: ThemeMeta;
   if (name === undefined) {
-    if (!current || current.builtin) throw new Error("only a user theme can be saved in place");
+    if (!current || current.builtin) throw new Error(t("shared.theme.notUserTheme"));
     id = current.id;
     meta = Object.fromEntries(Object.entries(current.manifest).filter(([key]) => !(LOOK_KEYS as readonly string[]).includes(key))) as ThemeMeta;
     writeTheme(home, id, meta, look, true);

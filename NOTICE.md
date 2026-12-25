@@ -1,5 +1,7 @@
 # Third-party notices
 
+[English](NOTICE.md) · [Русский](NOTICE.ru.md)
+
 ## zcode-fox-widget
 
 The desktop pet's assets in `pets/fox/` come unmodified from
@@ -64,7 +66,7 @@ the next section.
 
 ## dsh-theme-endfield-industries
 
-The `endfield` theme ("终末地工业 · 谷地黄") replaces the earlier contour-wallpaper version of it
+The `endfield` theme ("Endfield Industries · Valley Yellow") replaces the earlier contour-wallpaper version of it
 with the industries look of
 [dsh-theme-endfield-industries](https://github.com/Cyfarw9dd/dsh-theme-endfield-industries), itself
 derived from dsh-theme-endfield: its palette and the two alternative dark tiers, the micro-round

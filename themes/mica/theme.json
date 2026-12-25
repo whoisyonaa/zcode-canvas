@@ -1,8 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
   "name": "Mica",
-  "description": "保留官方配色，改用 Windows 11 Mica 材质（仅 Windows；其他平台效果等同 glass）",
+  "description": "Keeps the official palette and switches to the Windows 11 Mica material (Windows only; on other platforms the effect matches glass).",
+  "nameRu": "Mica",
+  "descriptionRu": "Сохраняет официальную палитру и использует материал Windows 11 Mica (только Windows; на других платформах эффект совпадает с glass).",
   "author": "ZCode Canvas",
   "version": "1.0.0",
   "license": "MIT",

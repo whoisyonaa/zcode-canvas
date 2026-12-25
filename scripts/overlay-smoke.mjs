@@ -75,7 +75,7 @@ try {
   writeFileSync(configFile, "{");
   await ui('const slider=this.getElementById("brightness");slider.value="0.2";slider.dispatchEvent(new Event("input",{bubbles:true}));slider.dispatchEvent(new Event("change",{bubbles:true}))');
   await pause();
-  assert.match(await ui('return this.getElementById("status").textContent'), /未能应用|暂时无法/);
+  assert.match(await ui('return this.getElementById("status").textContent'), /Could not apply|Could not complete/);
   assert.equal(await ui('return this.getElementById("brightness").value'), "0.61", "failed save restores slider");
   assert.match(await ui('return getComputedStyle(document.body,"::before").filter'), /0\.61/, "failed save clears preview CSS");
   writeFileSync(configFile, beforeFailure);
@@ -134,7 +134,7 @@ try {
   assert.match(config().wallpaper.position ?? "", /75%$/);
   await type("blur", "999");
   assert.equal(config().wallpaper.blur, 200, "typed values are clamped to the range");
-  assert.match(await ui('return this.getElementById("status").textContent'), /已限制|已应用|即点即用/);
+  assert.match(await ui('return this.getElementById("status").textContent'), /Clamped to|Applied/);
   await ui('this.getElementById("blur-reset").click()');
   await pause();
   assert.equal(config().wallpaper.blur, undefined, "single reset removes only that override");

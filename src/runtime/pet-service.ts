@@ -2,6 +2,7 @@
 // card notifications, and pushes the mood and the speed readout whenever they change. The mood is
 // the same everywhere; the readout is per page, each showing the conversation open in its window.
 // Kept free of electron imports so it can be tested outside ZCode; main.ts only wires IPC to it.
+import type { Lang } from "../shared/i18n.ts";
 import { encodePet, resolvePet, type PetAssets, type PetPayload, type ResolvedPet } from "../shared/pet.ts";
 import { createMoodStabilizer, createPetTracker, parseLogLine, parsePromptNotification, PET_TIMING, type PetMood } from "../shared/pet-state.ts";
 import { createTpsTracker, parseTpsLine, sameView, type TpsView, type UsageSource } from "../shared/pet-tps.ts";
@@ -26,6 +27,8 @@ interface PetServiceDeps {
   /** Delivers a payload to one page. */
   send(page: string, payload: PetPayload): void;
   log(message: string): void;
+  /** Effective UI language (main.ts: resolveLang(config.language)); English when not given. */
+  lang?: () => Lang;
   pollMs?: number;
   now?: () => number;
 }
@@ -34,9 +37,14 @@ interface PetServiceDeps {
  * Polled in-process while the pet is on: no helper process, nothing written to ZCode's files.
  * Repeated failures are logged once per message.
  */
-export function createPetService({ assets, logDir, usage, pages, send, log, pollMs = 500, now = Date.now }: PetServiceDeps) {
+export function createPetService({ assets, logDir, usage, pages, send, log, lang = () => "en", pollMs = 500, now = Date.now }: PetServiceDeps) {
   let pet = resolvePet(undefined);
   let mood: PetMood = "idle";
+  /** Language given directly to `configure`; otherwise `lang()` from the main process decides. */
+  let configuredLang: Lang | null = null;
+  const language = () => configuredLang ?? lang();
+  /** The language the current settings were last delivered in. */
+  let sentLang: Lang | null = null;
   /** The readout each page was last sent. */
   const sent = new Map<string, TpsView | null>();
   let running: {
@@ -48,7 +56,7 @@ export function createPetService({ assets, logDir, usage, pages, send, log, poll
   } | null = null;
   const lastError = { mood: "", tps: "" };
 
-  const payload = (page: string) => encodePet(pet, mood, assets, pet.tps ? sent.get(page) ?? null : null);
+  const payload = (page: string) => encodePet(pet, mood, assets, pet.tps ? sent.get(page) ?? null : null, language());
 
   function deliver(page: string) {
     try {
@@ -123,12 +131,15 @@ export function createPetService({ assets, logDir, usage, pages, send, log, poll
 
   return {
     /** Applies the resolved settings; starts or stops following the log. */
-    configure(next: ResolvedPet) {
-      if (JSON.stringify(next) === JSON.stringify(pet)) return;
+    configure(next: ResolvedPet, nextLang?: Lang) {
+      if (nextLang !== undefined) configuredLang = nextLang;
+      const nowLang = language();
+      if (JSON.stringify(next) === JSON.stringify(pet) && (sentLang === null || sentLang === nowLang)) return;
       pet = next;
       if (!pet.tps) sent.clear();
       if (pet.enabled && !running) start();
       if (!pet.enabled && running) stop();
+      sentLang = nowLang;
       for (const page of pages()) deliver(page.id);
     },
     /** ZCode's `zcode:show-task-notification` payload, as seen on its way to ZCode's own listener. */

@@ -3,8 +3,10 @@ import { test } from "node:test";
 import { syncDecorControls } from "../src/runtime/overlay.ts";
 import { resolveDecor } from "../src/shared/decor.ts";
 import { createPreviewController } from "../src/runtime/preview-controller.ts";
-import { createRegionHighlight, diagnose, displayNumber, formatKnob, fromSlider, HIGHLIGHT_LINGER, inputKey, knobs, parseKnobInput, petPlacementNote, positionSlack, positionValue, regionOf, SLIDER_SPAN, stepKnob, toSlider, trackFraction, type DiagnosisInput, type Knob } from "../src/runtime/overlay-preview.ts";
+import { createRegionHighlight, diagnose, displayNumber, formatKnob, fromSlider, HIGHLIGHT_LINGER, inputKey, knobLabel, knobs, parseKnobInput, petPlacementNote, positionSlack, positionValue, regionOf, SLIDER_SPAN, stepKnob, toSlider, trackFraction, type DiagnosisInput, type Knob } from "../src/runtime/overlay-preview.ts";
+import { studioMarkup } from "../src/runtime/overlay-studio.ts";
 import type { GlassRegion } from "../src/shared/glass.ts";
+import { hasMessage } from "../src/shared/i18n.ts";
 import type { ResolvedWallpaper } from "../src/shared/look.ts";
 import { positionAxes } from "../src/shared/position.ts";
 import { isMainWindowUrl } from "../src/shared/window.ts";
@@ -67,20 +69,34 @@ test("decor buttons and dropdowns follow the active values and parent switches",
 
 test("the pet's desktop-mode switch works on Windows and macOS and says why elsewhere", () => {
   for (const availability of ["unavailable", undefined] as const) {
-    const note = petPlacementNote(availability, true);
-    assert.equal(note.available, false, String(availability));
-    assert.match(note.hint, /只支持 Windows 和 macOS/);
-    assert.match(note.hint, /Wayland/);
+    for (const lang of [undefined, "en"] as const) {
+      const note = petPlacementNote(availability, true, lang);
+      assert.equal(note.available, false, `${String(availability)} ${String(lang)}`);
+      assert.match(note.hint, /supported on Windows and macOS only/);
+      assert.match(note.hint, /Wayland/);
+    }
+    const russian = petPlacementNote(availability, true, "ru");
+    assert.equal(russian.available, false, String(availability));
+    assert.match(russian.hint, /поддерживается только в Windows и macOS/);
+    assert.match(russian.hint, /Wayland/);
   }
   assert.deepEqual(Object.keys(petPlacementNote("supported", false)), ["available", "hint"]);
+  assert.deepEqual(petPlacementNote("supported", false), petPlacementNote("supported", false, "en"));
   assert.equal(petPlacementNote("supported", false).available, true);
-  assert.match(petPlacementNote("supported", false).hint, /每个 ZCode 窗口里一只/);
-  assert.match(petPlacementNote("supported", true).hint, /全局一只/);
-  assert.match(petPlacementNote("supported", true).hint, /截图和录屏/, "the capture exclusion is stated where the switch is");
-  assert.doesNotMatch(petPlacementNote("supported", true).hint, /测试开关/);
+  assert.match(petPlacementNote("supported", false).hint, /One pet in each ZCode window/);
+  assert.match(petPlacementNote("supported", true).hint, /One pet for the whole system/);
+  assert.match(petPlacementNote("supported", true).hint, /screenshots or screen recordings/, "the capture exclusion is stated where the switch is");
+  assert.doesNotMatch(petPlacementNote("supported", true).hint, /test switch/);
+  assert.match(petPlacementNote("supported", false, "ru").hint, /По одному питомцу в каждом окне ZCode/);
+  assert.match(petPlacementNote("supported", true, "ru").hint, /Один питомец на всю систему/);
+  assert.match(petPlacementNote("supported", true, "ru").hint, /скриншотах и в записи экрана/);
+  assert.doesNotMatch(petPlacementNote("supported", true, "ru").hint, /тестовый переключатель/);
   const forced = petPlacementNote("forced", true);
   assert.equal(forced.available, true, "forced for testing: the switch works");
-  assert.match(forced.hint, /^测试开关 ZCODE_CANVAS_PET_DESKTOP=force 已打开.*尚未验证.*全局一只/);
+  assert.match(forced.hint, /^The test switch ZCODE_CANVAS_PET_DESKTOP=force is on.*not been verified.*One pet for the whole system/);
+  const forcedRu = petPlacementNote("forced", true, "ru");
+  assert.equal(forcedRu.available, true, "forced for testing: the switch works in Russian too");
+  assert.match(forcedRu.hint, /^Включён тестовый переключатель ZCODE_CANVAS_PET_DESKTOP=force;.*не проверялся.*Один питомец на всю систему/);
 });
 
 test("position percentages and brightness ratios use their respective display scales", () => {
@@ -159,27 +175,36 @@ test("position slack follows how the fit crops the image in this window", () => 
 
 test("diagnosis explains controls whose effect is hidden instead of leaving them silent", () => {
   const clear = diagnose(state());
+  assert.deepEqual(diagnose(state(), "en"), clear, "English is the default language");
   assert.deepEqual(clear.disabled, {});
   assert.equal(clear.hints.primary, null);
-  assert.match(clear.hints.wallpaper!, /垂直位置不会变化/);
+  assert.match(clear.hints.wallpaper!, /no vertical room/);
+  assert.match(diagnose(state(), "ru").hints.wallpaper!, /вертикальное положение ничего не меняет/);
 
   const opaque = diagnose(state({ transparency: 0 }));
   assert.ok(opaque.disabled.glassBlur, "glass blur is only emitted for translucent surfaces");
-  assert.match(opaque.hints.primary!, /壁纸被遮住.*界面透明/);
-  assert.match(opaque.hints.wallpaper!, /遮住/);
-  assert.match(opaque.hints.material!, /不透明/);
+  assert.match(opaque.hints.primary!, /interface is currently opaque.*wallpaper is hidden/i);
+  assert.match(opaque.hints.wallpaper!, /hidden behind the opaque interface/);
+  assert.match(opaque.hints.material!, /not visible while the interface is opaque/);
+  const opaqueRu = diagnose(state({ transparency: 0 }), "ru");
+  assert.match(opaqueRu.hints.primary!, /Интерфейс сейчас непрозрачный.*обои скрыты/);
+  assert.match(opaqueRu.hints.wallpaper!, /скрыты за непрозрачным интерфейсом/);
+  assert.match(opaqueRu.hints.material!, /системный материал не виден/);
 
   const bare = diagnose(state({ wallpaper: null }));
   assert.ok(bare.disabled.brightness && bare.disabled.blur && bare.disabled.positionX);
   assert.equal(bare.disabled.transparency, undefined);
-  assert.match(bare.hints.wallpaper!, /先在上方选择/);
+  assert.match(bare.hints.wallpaper!, /Pick a wallpaper above first/);
   assert.equal(bare.hints.material, null, "nothing covers the material");
+  assert.match(diagnose(state({ wallpaper: null }), "ru").hints.wallpaper!, /Сначала выберите обои выше/);
 
   const fill = diagnose(state({ fit: "fill" }));
   assert.ok(fill.disabled.positionX && fill.disabled.positionY);
   assert.equal(diagnose(state({ fit: "fill", scale: 1.2 })).disabled.positionX, undefined);
-  assert.match(diagnose(state({ image: { width: 600, height: 400 } })).hints.wallpaper!, /正好铺满/);
-  assert.match(diagnose(state({ wallpaper: null, transparency: 0 })).hints.primary!, /界面模糊才生效/);
+  assert.match(diagnose(state({ image: { width: 600, height: 400 } })).hints.wallpaper!, /fits exactly/);
+  assert.match(diagnose(state({ image: { width: 600, height: 400 } }), "ru").hints.wallpaper!, /помещается точно/);
+  assert.match(diagnose(state({ wallpaper: null, transparency: 0 })).hints.primary!, /interface blur to take effect/);
+  assert.match(diagnose(state({ wallpaper: null, transparency: 0 }), "ru").hints.primary!, /размытие интерфейса начало действовать/);
 });
 
 test("region controls map to their requests and say when layering hides their effect", () => {
@@ -189,18 +214,62 @@ test("region controls map to their requests and say when layering hides their ef
   assert.deepEqual(parseKnobInput("inputTransparency", "40"), { value: 40, clamped: false });
 
   const opaqueFrame = diagnose(state({ regions: { frame: 0, main: 40, card: 40, input: 40 } }));
-  assert.match(opaqueFrame.hints.region!, /侧栏是整个窗口的底层/);
-  assert.match(opaqueFrame.hints.primary!, /侧栏不透明，壁纸被遮住/);
+  assert.match(opaqueFrame.hints.region!, /base layer of the whole window/);
+  assert.match(opaqueFrame.hints.primary!, /sidebar is opaque.*wallpaper is hidden/);
   assert.equal(opaqueFrame.disabled.glassBlur, undefined, "other regions are still translucent");
+  const opaqueFrameRu = diagnose(state({ regions: { frame: 0, main: 40, card: 40, input: 40 } }), "ru");
+  assert.match(opaqueFrameRu.hints.region!, /Боковая панель — нижний слой всего окна/);
+  assert.match(opaqueFrameRu.hints.primary!, /Боковая панель непрозрачна, обои скрыты/);
 
   const capped = diagnose(state({ regions: { frame: 20, main: 80, card: 40, input: 40 } }));
-  assert.match(capped.hints.region!, /最多和侧栏一样透明/);
+  assert.match(capped.hints.region!, /at most as transparent as the sidebar/);
+  assert.match(diagnose(state({ regions: { frame: 20, main: 80, card: 40, input: 40 } }), "ru").hints.region!, /не прозрачнее неё/);
   assert.equal(diagnose(state({ regions: { frame: 60, main: 40, card: 40, input: 40 } })).hints.region, null);
 
   const opaqueInput = diagnose(state({ regions: { frame: 40, main: 40, card: 40, input: 0 } }));
   assert.ok(opaqueInput.disabled.inputBlur);
   assert.equal(opaqueInput.disabled.mainBlur, undefined);
   assert.ok(diagnose(state({ regions: { frame: 0, main: 0, card: 0, input: 0 } })).disabled.glassBlur);
+});
+
+test("control labels follow the requested language and never fall back to raw keys or Chinese", () => {
+  assert.equal(knobLabel("transparency"), "Transparency", "English is the default");
+  assert.equal(knobLabel("transparency", "en"), "Transparency");
+  assert.equal(knobLabel("transparency", "ru"), "Прозрачность");
+  assert.equal(knobLabel("glassBlur", "en"), "Interface blur");
+  assert.equal(knobLabel("glassBlur", "ru"), "Размытие интерфейса");
+  assert.equal(knobLabel("brightness", "en"), "Brightness");
+  assert.equal(knobLabel("brightness", "ru"), "Яркость");
+  assert.equal(knobLabel("mainTransparency", "en"), "Main area");
+  assert.equal(knobLabel("mainTransparency", "ru"), "Основная область");
+  assert.equal(knobLabel("frameTransparency", "ru"), "Боковая панель");
+  assert.equal(knobLabel("positionX", "en"), "Horizontal");
+  assert.equal(knobLabel("positionX", "ru"), "По горизонтали");
+  for (const key of Object.keys(knobs) as Knob[]) {
+    const english = knobLabel(key, "en");
+    const russian = knobLabel(key, "ru");
+    assert.ok(english.trim().length > 0 && russian.trim().length > 0, key);
+    assert.notEqual(english, `preview.knob.${key}`, key);
+    assert.notEqual(russian, `preview.knob.${key}`, key);
+    assert.doesNotMatch(`${english} ${russian}`, /[\u3400-\u9fff]/, key);
+  }
+});
+
+test("studio markup carries translation keys and no untranslated Chinese", () => {
+  const markup = studioMarkup();
+  assert.match(markup, /data-i18n="studio\.save"/);
+  assert.match(markup, /data-i18n="studio\.saveAs"/);
+  assert.match(markup, /data-i18n="studio\.discard"/);
+  assert.match(markup, /data-i18n="studio\.cancel"/);
+  assert.match(markup, /data-i18n-aria-label="studio\.group"/);
+  assert.match(markup, /data-i18n-aria-label="studio\.name\.label"/);
+  assert.match(markup, /data-i18n-title="studio\.discard\.title"/);
+  assert.doesNotMatch(markup, /[\u3400-\u9fff]/);
+  const keys = [...markup.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)].map((match) => match[1]!);
+  assert.ok(keys.length >= 7);
+  for (const key of keys) assert.equal(hasMessage(key), true, key);
+  assert.match(markup, />Save<\/button>/);
+  assert.match(markup, />Discard<\/button>/);
 });
 
 test("only per-region controls name a region to highlight", () => {

@@ -1,4 +1,5 @@
 import { mainCappedByFrame, type GlassRegion } from "../shared/glass.ts";
+import { tIn, type Lang } from "../shared/i18n.ts";
 import type { ResolvedLook, ResolvedWallpaper, WallpaperFit } from "../shared/look.ts";
 import type { DesktopPetAvailability } from "../shared/pet.ts";
 import { positionAxes } from "../shared/position.ts";
@@ -8,39 +9,42 @@ import { positionAxes } from "../shared/position.ts";
  * and the note under it says why not, or what the current mode means. Anything but a known value
  * (a main process from before desktop mode) counts as unavailable.
  */
-export function petPlacementNote(availability: DesktopPetAvailability | undefined, desktop: boolean): { available: boolean; hint: string } {
+export function petPlacementNote(availability: DesktopPetAvailability | undefined, desktop: boolean, lang: Lang = "en"): { available: boolean; hint: string } {
   if (availability !== "supported" && availability !== "forced") {
-    return { available: false, hint: "桌面模式目前只支持 Windows 和 macOS：Linux（Wayland）下应用不能自己摆放窗口，也做不到只让透明处穿透点击。" };
+    return { available: false, hint: tIn(lang, "pet.placement.unavailable") };
   }
-  const mode = desktop
-    ? "全局一只，住在屏幕上，ZCode 最小化或被挡住时也在。拖动可换位置，靠近屏幕边缘会吸附。她不会出现在截图和录屏里。"
-    : "每个 ZCode 窗口里一只。拖动可换位置，靠近窗口边缘会吸附。";
-  return { available: true, hint: availability === "forced" ? `测试开关 ZCODE_CANVAS_PET_DESKTOP=force 已打开，这个平台上的桌面模式尚未验证。${mode}` : mode };
+  const mode = tIn(lang, desktop ? "pet.placement.desktop" : "pet.placement.window");
+  return { available: true, hint: availability === "forced" ? tIn(lang, "pet.placement.forced", { mode }) : mode };
 }
 
 /** UI control metadata. API names and ranges are validated again by the main process. */
 export const knobs = {
-  transparency: { label: "界面透明", min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "primary" },
-  glassBlur: { label: "界面模糊", min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "primary", curve: "ease" },
-  brightness: { label: "图片亮度", min: 0, max: 2, step: .01, unit: "%", fallback: 1, group: "primary" },
-  blur: { label: "图片模糊", min: 0, max: 200, step: 1, unit: "px", fallback: 0, group: "wallpaper", curve: "ease" },
-  saturate: { label: "饱和度", min: 0, max: 4, step: .01, unit: "%", fallback: 1, group: "wallpaper" },
-  contrast: { label: "对比度", min: 0, max: 2, step: .01, unit: "%", fallback: 1, group: "wallpaper" },
-  grayscale: { label: "灰度", min: 0, max: 1, step: .01, unit: "%", fallback: 0, group: "wallpaper" },
-  scale: { label: "缩放", min: .1, max: 4, step: .01, unit: "%", fallback: 1, group: "wallpaper", curve: "zoom" },
-  positionX: { label: "水平位置", min: 0, max: 100, step: 1, unit: "%", fallback: 50, group: "wallpaper" },
-  positionY: { label: "垂直位置", min: 0, max: 100, step: 1, unit: "%", fallback: 50, group: "wallpaper" },
-  radius: { label: "圆角", min: 0, max: 4, step: .05, unit: "×", fallback: 1, group: "theme" },
-  frameTransparency: { label: "侧栏", min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "frame" },
-  mainTransparency: { label: "主区域", min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "main" },
-  cardTransparency: { label: "卡片", min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "card" },
-  inputTransparency: { label: "输入框", min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "input" },
-  mainBlur: { label: "主区模糊", min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "region", region: "main", curve: "ease" },
-  cardBlur: { label: "卡片模糊", min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "region", region: "card", curve: "ease" },
-  inputBlur: { label: "输入模糊", min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "region", region: "input", curve: "ease" },
+  transparency: { min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "primary" },
+  glassBlur: { min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "primary", curve: "ease" },
+  brightness: { min: 0, max: 2, step: .01, unit: "%", fallback: 1, group: "primary" },
+  blur: { min: 0, max: 200, step: 1, unit: "px", fallback: 0, group: "wallpaper", curve: "ease" },
+  saturate: { min: 0, max: 4, step: .01, unit: "%", fallback: 1, group: "wallpaper" },
+  contrast: { min: 0, max: 2, step: .01, unit: "%", fallback: 1, group: "wallpaper" },
+  grayscale: { min: 0, max: 1, step: .01, unit: "%", fallback: 0, group: "wallpaper" },
+  scale: { min: .1, max: 4, step: .01, unit: "%", fallback: 1, group: "wallpaper", curve: "zoom" },
+  positionX: { min: 0, max: 100, step: 1, unit: "%", fallback: 50, group: "wallpaper" },
+  positionY: { min: 0, max: 100, step: 1, unit: "%", fallback: 50, group: "wallpaper" },
+  radius: { min: 0, max: 4, step: .05, unit: "×", fallback: 1, group: "theme" },
+  frameTransparency: { min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "frame" },
+  mainTransparency: { min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "main" },
+  cardTransparency: { min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "card" },
+  inputTransparency: { min: 0, max: 100, step: 1, unit: "%", fallback: 0, group: "region", region: "input" },
+  mainBlur: { min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "region", region: "main", curve: "ease" },
+  cardBlur: { min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "region", region: "card", curve: "ease" },
+  inputBlur: { min: 0, max: 100, step: 1, unit: "px", fallback: 0, group: "region", region: "input", curve: "ease" },
 } as const;
 
 export type Knob = keyof typeof knobs;
+
+/** Human-readable name of a control in the given language ("preview.knob.<key>"). */
+export function knobLabel(key: Knob, lang: Lang = "en"): string {
+  return tIn(lang, `preview.knob.${key}`);
+}
 
 /** Controls shown as "how transparent", 0..100 %, and stored inverted as opacity 0..1. */
 export function isTransparency(key: Knob): boolean {
@@ -233,7 +237,7 @@ export interface Diagnosis {
 }
 
 /** Explain why a control would look broken: what hides its effect, and what to change instead. */
-export function diagnose({ wallpaper, transparency, regions: given, fit, scale, blur, image, viewport }: DiagnosisInput): Diagnosis {
+export function diagnose({ wallpaper, transparency, regions: given, fit, scale, blur, image, viewport }: DiagnosisInput, lang: Lang = "en"): Diagnosis {
   const disabled: Diagnosis["disabled"] = {};
   const hints: Diagnosis["hints"] = { primary: null, wallpaper: null, material: null, region: null };
   const regions = given ?? { frame: transparency, main: transparency, card: transparency, input: transparency };
@@ -242,33 +246,33 @@ export function diagnose({ wallpaper, transparency, regions: given, fit, scale, 
   // show while it is opaque: not the wallpaper, not the material.
   const frameOpaque = regions.frame <= 0;
   if (opaque) {
-    disabled.glassBlur = "界面不透明时，模糊没有可透出的内容";
-    hints.primary = wallpaper ? "界面当前不透明，壁纸被遮住。调高「界面透明」即可显示。" : "界面当前不透明，调高「界面透明」后界面模糊才生效。";
-    hints.material = "界面不透明时看不到原生材质。";
+    disabled.glassBlur = tIn(lang, "preview.diagnose.disabled.blur");
+    hints.primary = tIn(lang, wallpaper ? "preview.diagnose.primary.opaqueWallpaper" : "preview.diagnose.primary.opaqueNoWallpaper");
+    hints.material = tIn(lang, "preview.diagnose.material.opaque");
   } else if (frameOpaque) {
-    hints.primary = wallpaper ? "侧栏不透明，壁纸被遮住。在「分区玻璃」调高侧栏透明即可显示。" : null;
-    hints.material = "侧栏不透明时看不到原生材质。";
-    hints.region = "侧栏是整个窗口的底层：它不透明时，其他区域只能透出侧栏的颜色。";
-  } else if (wallpaper) hints.material = "壁纸会盖住原生材质，清除壁纸后可见。";
+    hints.primary = wallpaper ? tIn(lang, "preview.diagnose.primary.frameOpaqueWallpaper") : null;
+    hints.material = tIn(lang, "preview.diagnose.material.frameOpaque");
+    hints.region = tIn(lang, "preview.diagnose.region.frameOpaque");
+  } else if (wallpaper) hints.material = tIn(lang, "preview.diagnose.material.wallpaper");
   for (const key of ["mainBlur", "cardBlur", "inputBlur"] as const) {
-    if (regions[regionOf(key)!] <= 0) disabled[key] = "这个区域不透明时，模糊没有可透出的内容";
+    if (regions[regionOf(key)!] <= 0) disabled[key] = tIn(lang, "preview.diagnose.disabled.regionBlur");
   }
   if (!hints.region && mainCappedByFrame({
     frame: { opacity: 1 - regions.frame / 100, blur: 0 }, main: { opacity: 1 - regions.main / 100, blur: 0 },
     card: { opacity: 1, blur: 0 }, input: { opacity: 1, blur: 0 },
-  })) hints.region = "主区域叠在侧栏之上，看起来最多和侧栏一样透明；想更通透，先调高侧栏透明。";
+  })) hints.region = tIn(lang, "preview.diagnose.region.mainCapped");
   if (!wallpaper) {
-    for (const key of Object.keys(knobs) as Knob[]) if (knobs[key].group === "wallpaper" || key === "brightness") disabled[key] = "还没有壁纸";
-    hints.wallpaper = "先在上方选择一张壁纸，再调整这些选项。";
+    for (const key of Object.keys(knobs) as Knob[]) if (knobs[key].group === "wallpaper" || key === "brightness") disabled[key] = tIn(lang, "preview.diagnose.disabled.noWallpaper");
+    hints.wallpaper = tIn(lang, "preview.diagnose.wallpaper.none");
     return { disabled, hints };
   }
-  if (frameOpaque) hints.wallpaper = "壁纸正被不透明的界面遮住，调整结果暂时看不到。";
+  if (frameOpaque) hints.wallpaper = tIn(lang, "preview.diagnose.wallpaper.covered");
   const slack = positionSlack(fit, scale, blur, image, viewport);
   if (fit === "fill" && slack && !slack.x && !slack.y) {
-    disabled.positionX = disabled.positionY = "拉伸铺满时位置不起作用";
-    hints.wallpaper ??= "拉伸铺满时位置不起作用，放大图片后可调整。";
-  } else if (slack && !slack.x && !slack.y) hints.wallpaper ??= "当前窗口下图片正好铺满，位置不会变化；放大图片后可移动取景。";
-  else if (slack && !slack.x) hints.wallpaper ??= "当前窗口下图片左右没有余量，水平位置不会变化。";
-  else if (slack && !slack.y) hints.wallpaper ??= "当前窗口下图片上下没有余量，垂直位置不会变化。";
+    disabled.positionX = disabled.positionY = tIn(lang, "preview.diagnose.disabled.positionFill");
+    hints.wallpaper ??= tIn(lang, "preview.diagnose.wallpaper.positionFill");
+  } else if (slack && !slack.x && !slack.y) hints.wallpaper ??= tIn(lang, "preview.diagnose.wallpaper.positionExact");
+  else if (slack && !slack.x) hints.wallpaper ??= tIn(lang, "preview.diagnose.wallpaper.positionX");
+  else if (slack && !slack.y) hints.wallpaper ??= tIn(lang, "preview.diagnose.wallpaper.positionY");
   return { disabled, hints };
 }

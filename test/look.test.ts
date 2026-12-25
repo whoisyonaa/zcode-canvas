@@ -15,8 +15,12 @@ import {
   UPGRADE_SURFACE,
   type CssValueKind,
 } from "../src/shared/css.ts";
-import { checkManifest, listThemes, loadLook, readConfig, resolveLook, type StartupAnimation, type ThemeEntry } from "../src/shared/look.ts";
+import { checkManifest, listThemes, loadLook, readConfig, resolveLook, themeDescription, themeLabel, themeName, type StartupAnimation, type ThemeEntry } from "../src/shared/look.ts";
+import { setLang } from "../src/shared/i18n.ts";
 import { contrastRatio } from "../src/shared/palette.ts";
+
+// English default warnings are asserted below; keep the process-wide language pinned.
+setLang("en");
 
 const theme = (manifest: ThemeEntry["manifest"], dir = "/themes/t"): ThemeEntry => ({ id: "t", dir, builtin: true, manifest });
 
@@ -240,21 +244,40 @@ test("loadLook reads config and user themes from disk; enabled=false switches of
 
 test("a broken config.json reports the file, the position and a way out", () => {
   const home = mkdtempSync(join(tmpdir(), "zc-home-"));
-  writeFileSync(join(home, "config.json"), '{ "theme": "mine" ');
-  assert.throws(
-    () => readConfig(home),
-    (error: unknown) => {
-      const message = (error as Error).message;
-      return message.includes(join(home, "config.json")) && message.includes("不是有效的 JSON") && message.includes("删除该文件");
-    },
-  );
-  for (const content of ["[]", "123", '"text"', "null"]) {
-    writeFileSync(join(home, "config.json"), content);
-    assert.throws(() => readConfig(home), /不是 JSON 对象/, content);
+  setLang("en");
+  try {
+    writeFileSync(join(home, "config.json"), '{ "theme": "mine" ');
+    assert.throws(
+      () => readConfig(home),
+      (error: unknown) => {
+        const message = (error as Error).message;
+        return message.includes(join(home, "config.json")) && message.includes("is not valid JSON") && message.includes("delete the file");
+      },
+    );
+    for (const content of ["[]", "123", '"text"', "null"]) {
+      writeFileSync(join(home, "config.json"), content);
+      assert.throws(() => readConfig(home), /does not contain a JSON object/, content);
+    }
+    // The same errors follow the process-wide language set by the CLI or panel.
+    setLang("ru");
+    writeFileSync(join(home, "config.json"), '{ "theme": "mine" ');
+    assert.throws(
+      () => readConfig(home),
+      (error: unknown) => {
+        const message = (error as Error).message;
+        return message.includes(join(home, "config.json")) && message.includes("не является корректным JSON") && message.includes("удалите файл");
+      },
+    );
+    for (const content of ["[]", "123", '"text"', "null"]) {
+      writeFileSync(join(home, "config.json"), content);
+      assert.throws(() => readConfig(home), /не является JSON-объектом/, content);
+    }
+    // Once the syntax error is fixed, everything reads again.
+    writeFileSync(join(home, "config.json"), '{ "theme": "mine" }');
+    assert.equal(readConfig(home).theme, "mine");
+  } finally {
+    setLang("en");
   }
-  // Once the syntax error is fixed, everything reads again.
-  writeFileSync(join(home, "config.json"), '{ "theme": "mine" }');
-  assert.equal(readConfig(home).theme, "mine");
 });
 
 const builtinDir = fileURLToPath(new URL("../themes", import.meta.url));
@@ -282,6 +305,41 @@ function contrast(a: string, b: string): number {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 }
+
+test("built-in themes carry English and Russian names, descriptions and label maps", () => {
+  const themes = listThemes(mkdtempSync(join(tmpdir(), "zc-home-")), [builtinDir]);
+  for (const entry of themes) {
+    const { manifest } = entry;
+    assert.ok(manifest.name.trim().length > 0, `${entry.id}: name`);
+    assert.ok(manifest.nameRu?.trim().length, `${entry.id}: nameRu`);
+    assert.ok(manifest.description?.trim().length, `${entry.id}: description`);
+    assert.ok(manifest.descriptionRu?.trim().length, `${entry.id}: descriptionRu`);
+    assert.equal(themeName(manifest, "en"), manifest.name, entry.id);
+    assert.equal(themeName(manifest, "ru"), manifest.nameRu, entry.id);
+    assert.equal(themeDescription(manifest, "en"), manifest.description, entry.id);
+    assert.equal(themeDescription(manifest, "ru"), manifest.descriptionRu, entry.id);
+    for (const text of [themeName(manifest, "en"), themeName(manifest, "ru"), themeDescription(manifest, "en") ?? "", themeDescription(manifest, "ru") ?? ""]) {
+      assert.doesNotMatch(text, /[\u3400-\u9fff]/, `${entry.id}: base metadata is translated`);
+    }
+  }
+  const endfield = themes.find((entry) => entry.id === "endfield")!;
+  assert.equal(themeName(endfield.manifest, "en"), "Endfield Industries · Valley Yellow");
+  assert.equal(themeName(endfield.manifest, "ru"), "Endfield Industries · Долинный жёлтый");
+  assert.match(themeDescription(endfield.manifest, "en") ?? "", /Endfield Industries terminal style/);
+  assert.match(themeDescription(endfield.manifest, "ru") ?? "", /Стиль терминала Endfield Industries/);
+  assert.equal(themeLabel(endfield.manifest.labelsRu, "Comfortable", "en"), "Comfortable");
+  assert.equal(themeLabel(endfield.manifest.labelsRu, "Comfortable", "ru"), "Комфортный");
+  assert.equal(themeLabel(endfield.manifest.labelsRu, "Warm Industrial Gray", "ru"), "Тёплый индустриальный серый");
+  assert.equal(themeLabel(endfield.manifest.labelsRu, "Official Neutral", "ru"), "Официальный нейтральный");
+  assert.equal(themeLabel(endfield.manifest.labelsRu, "English", "ru"), "Английский");
+  assert.equal(themeLabel(endfield.manifest.labelsRu, "中文", "ru"), "Китайский");
+  // Missing translations fall back to the base fields.
+  assert.equal(themeName({ name: "Plain" }, "ru"), "Plain");
+  assert.equal(themeDescription({ description: "Plain" }, "ru"), "Plain");
+  assert.equal(themeDescription({}, "ru"), undefined);
+  assert.equal(themeLabel(undefined, "Comfortable", "ru"), "Comfortable");
+  assert.equal(themeLabel({}, "Comfortable", "ru"), "Comfortable");
+});
 
 test("endfield palettes keep text and accent text at AA on every surface they sit on", () => {
   for (const id of ["endfield", "endfield-wuling"]) {

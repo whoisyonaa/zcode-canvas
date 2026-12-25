@@ -2,6 +2,7 @@
 // window (pet.ts) and in Canvas's own desktop window (pet-desktop-page.ts). zcode-fox-widget's fox,
 // her bubble and press sounds, plus a mood and a speed readout driven by the runtime. Owned DOM
 // only, in a closed Shadow DOM; where the box sits and what a drag moves is up to the placement.
+import type { Lang } from "../shared/i18n.ts";
 import type { PetMood } from "../shared/pet-state.ts";
 import type { PetTps, TpsView } from "../shared/pet-tps.ts";
 import type { PetAssets, ResolvedPet } from "../shared/pet.ts";
@@ -13,6 +14,8 @@ export interface PetView {
   mood: PetMood;
   assets: PetAssets;
   tps: TpsView | null;
+  /** UI language sent by the main process; absent from an older main. */
+  lang?: Lang;
 }
 
 const BUBBLE_MS = 5000;
@@ -155,6 +158,7 @@ export function createPetDisplay(host: HTMLElement, drag: PetDrag, log: (message
   const press = new Audio(), release = new Audio();
 
   let view: PetView | null = null;
+  const language = (): Lang => view?.lang ?? "en";
   let flipped = false;
   let mask: Uint8Array | null = null;
   let maskFor = "";
@@ -265,8 +269,8 @@ export function createPetDisplay(host: HTMLElement, drag: PetDrag, log: (message
       text.className = `text ${line.size === "A" || shown ? "a" : "b"}`;
     }
     say.classList.toggle("both", !!line && !!shown);
-    if (shown?.kind === "busy") readout.busy(shown.count);
-    else readout.show(shown?.tps ?? null, shown?.kind === "recall");
+    if (shown?.kind === "busy") readout.busy(shown.count, language());
+    else readout.show(shown?.tps ?? null, shown?.kind === "recall", language());
     const mini = !line && (shown?.kind === "busy" || shown?.tps.phase !== "final");
     if (open && !bubble.classList.contains("open")) {
       // Pops up at its size instead of growing or shrinking into it.
@@ -360,7 +364,7 @@ export function createPetDisplay(host: HTMLElement, drag: PetDrag, log: (message
       drag.drop();
       hover(rests());
     } else if (event.type === "pointerup") {
-      sayLine(randomLine(), "click");
+      sayLine(randomLine(language()), "click");
       renderBubble();
     }
   };
@@ -390,7 +394,7 @@ export function createPetDisplay(host: HTMLElement, drag: PetDrag, log: (message
       if (said && said.from !== "click" && said.from !== next.mood) hush();
       // A line the user asked for by clicking is never interrupted.
       if (ANNOUNCED.has(next.mood) && said?.from !== "click") {
-        const line = moodLine(next.mood);
+        const line = moodLine(next.mood, next.lang ?? "en");
         if (line) sayLine(line, next.mood);
       }
     }

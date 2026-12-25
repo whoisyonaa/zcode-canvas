@@ -1,8 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
-  "name": "樱",
-  "description": "柔和樱粉渐变，粉色强调",
+  "name": "Sakura",
+  "description": "Soft cherry-blossom pink gradient, pink accent.",
+  "nameRu": "Сакура",
+  "descriptionRu": "Мягкий розовый градиент в цвет сакуры, розовый акцент.",
   "author": "ZCode Canvas",
   "version": "1.0.0",
   "license": "MIT",

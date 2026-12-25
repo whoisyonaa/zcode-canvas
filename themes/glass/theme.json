@@ -1,8 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/Kevinzzz6/zcode-canvas/main/schema/theme.schema.json",
+  "$schema": "https://raw.githubusercontent.com/whoisyonaa/zcode-canvas/main/schema/theme.schema.json",
   "format": 1,
-  "name": "原生毛玻璃",
-  "description": "保留官方配色，透出系统原生毛玻璃（Windows acrylic / macOS vibrancy / Linux 透明窗口）",
+  "name": "Native Frosted Glass",
+  "description": "Keeps the official palette and lets the system-native frosted glass show through (Windows acrylic / macOS vibrancy / Linux transparent window).",
+  "nameRu": "Нативное матовое стекло",
+  "descriptionRu": "Сохраняет официальную палитру и пропускает системное нативное матовое стекло (Windows acrylic / macOS vibrancy / прозрачное окно Linux).",
   "author": "ZCode Canvas",
   "version": "1.0.0",
   "license": "MIT",

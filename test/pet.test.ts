@@ -240,13 +240,18 @@ test("panel pet requests are checked field by field", () => {
 test("the pet payload round-trips and ignores a newer protocol", () => {
   const assets = { image: "file:///a.png", sounds: { duck: { press: "file:///1", release: "file:///2" }, fx1: { press: "file:///3", release: "file:///4" } } };
   const pet = resolvePet({ enabled: true });
-  assert.deepEqual(decodePet(encodePet(pet, "waiting", assets)), { pet, mood: "waiting", assets, tps: null });
+  assert.deepEqual(decodePet(encodePet(pet, "waiting", assets)), { pet, mood: "waiting", assets, tps: null, lang: "en" });
+  assert.deepEqual(decodePet(encodePet(pet, "waiting", assets, null, "ru")), { pet, mood: "waiting", assets, tps: null, lang: "ru" });
+  assert.equal(encodePet(pet, "waiting", assets, null, "ru").lang, "ru");
   const tps = { reading: { turn: 3, phase: "live", value: 48.3 }, busy: 0, last: { turn: 2, phase: "final", value: 51.2, wait: 900 } } as const;
   assert.deepEqual(decodePet(encodePet(pet, "working", assets, tps))?.tps, tps);
   assert.deepEqual(decodePet(encodePet(pet, "working", assets, { reading: null, busy: 2, last: null }))?.tps, { reading: null, busy: 2, last: null });
   assert.deepEqual(decodePet({ ...encodePet(pet, "working", assets), tps: { reading: { turn: 3, phase: "racing", value: 1 }, busy: 0, last: null } })?.tps, { reading: null, busy: 0, last: null }, "a reading it cannot read is dropped, the rest still shows");
   const { tps: _, ...older } = encodePet(pet, "idle", assets);
-  assert.deepEqual(decodePet({ ...older, pet: { ...pet, tps: undefined } }), { pet, mood: "idle", assets, tps: null }, "a main from before the readout");
+  assert.deepEqual(decodePet({ ...older, pet: { ...pet, tps: undefined } }), { pet, mood: "idle", assets, tps: null, lang: "en" }, "a main from before the readout");
+  const { tps: _t, lang: _l, ...withoutLang } = encodePet(pet, "idle", assets);
+  assert.deepEqual(decodePet(withoutLang), { pet, mood: "idle", assets, tps: null, lang: "en" }, "a main from before the language field");
+  assert.equal(decodePet({ ...encodePet(pet, "idle", assets, null, "ru"), lang: "fr" })?.lang, "en", "an unknown language falls back to English");
   assert.equal(decodePet({ ...encodePet(pet, "idle", assets), v: 2 }), null);
   assert.equal(decodePet({ ...encodePet(pet, "idle", assets), mood: "dancing" }), null);
   assert.equal(decodePet(null), null);
